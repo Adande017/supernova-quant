@@ -74,16 +74,24 @@ async function loadTickers() {
 function renderTickers() {
   const bar = $("tickerBar");
   if (!state.tickers.length) return;
+  const scanMap = {};
+  if (state.paper && Array.isArray(state.paper.lastScan)) {
+    state.paper.lastScan.forEach((s) => { scanMap[s.symbol] = s; });
+  }
   bar.innerHTML = state.tickers
     .map((t) => {
       const chg = Number(t.changePct24h || 0);
       const cls = chg >= 0 ? "pos" : "neg";
       const active = t.symbol === state.symbol ? "active" : "";
+      const sc = scanMap[t.symbol];
+      const trendHtml = sc
+        ? `<span class="${sc.trend === "UPTREND" ? "pos" : sc.trend === "DOWNTREND" ? "neg" : "muted"}">${sc.trend === "UPTREND" ? "▲ UP" : sc.trend === "DOWNTREND" ? "▼ DN" : "• MIX"}</span> · C:${Number(sc.carverForecast || 0).toFixed(0)}`
+        : (t.source || "LIVE");
       return `
         <div class="ticker-card ${active}" data-sym="${t.symbol}">
           <div>
             <div class="ticker-sym">${t.symbol.replace("USDT", "/USDT")}</div>
-            <div class="muted">${t.source || "LIVE"}</div>
+            <div class="muted" style="font-size:10px">${trendHtml}</div>
           </div>
           <div style="text-align:right">
             <div class="ticker-px">$${fmtPrice(t.price)}</div>
@@ -335,7 +343,9 @@ function applyPaperState(st) {
   const btn = $("btnStartStop");
   if (st.botRunning) {
     badge.className = "badge badge-running";
-    badge.textContent = `BOT RUNNING (${st.symbol} ${st.interval})`;
+    badge.textContent = st.multiPairScan
+      ? `BOT RUNNING (ALL 6 PAIRS · ${st.interval})`
+      : `BOT RUNNING (${st.symbol} ${st.interval})`;
     btn.textContent = "Stop Auto-Bot";
     btn.className = "btn btn-danger";
   } else {
@@ -387,9 +397,11 @@ function applyPaperState(st) {
     $("cfgRiskPct").value = s.risk_per_trade_pct;
     $("cfgMaxPosPct").value = s.max_position_pct;
     $("cfgTrailing").checked = Boolean(s.trailing_stop);
+    $("cfgMultiPair").checked = Boolean(st.multiPairScan !== false);
     $("cfgKillPct").value = st.maxDailyLossPct;
     $("cfgPollSec").value = st.pollSeconds;
   }
+  renderTickers();
 
   // Open Positions Table
   $("tabPosCount").textContent = st.positions.length;
@@ -485,6 +497,7 @@ async function saveConfig() {
     interval: state.interval,
     pollSeconds: Number($("cfgPollSec").value),
     maxDailyLossPct: Number($("cfgKillPct").value),
+    multiPairScan: $("cfgMultiPair").checked,
     strategy: {
       ema_fast: Number($("cfgEmaFast").value),
       ema_slow: Number($("cfgEmaSlow").value),

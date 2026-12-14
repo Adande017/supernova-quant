@@ -11,7 +11,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .market_data import fetch_ohlcv
+from .market_data import SUPPORTED_SYMBOLS, fetch_ohlcv
 from .ml_trainer import predict_latest_meta_signal
 from .strategy import StrategyConfig, evaluate_latest_signal
 
@@ -39,13 +39,16 @@ def _default_state() -> dict:
         "killSwitchReason": "",
         "botRunning": False,
         "symbol": "BTCUSDT",
-        "interval": "15m",
-        "pollSeconds": 15,
+        "interval": "1m",
+        "pollSeconds": 10,
+        "multiPairScan": True,
+        "maxOpenPositions": 3,
         "strategy": asdict(StrategyConfig()),
         "positions": {},  # symbol -> { id, symbol, qty, entryPrice, stopLoss, takeProfit, highestPrice, openedAt, entryFee }
         "trades": [],
         "logs": [],
         "lastSignal": None,
+        "lastScan": [],
         "lastTickAt": None,
         "lastSource": "",
     }
@@ -197,50 +200,108 @@ class PaperTradingEngine:
 
     async def tick_once(self) -> dict:
         async with self._lock:
-            symbol = self.state["symbol"]
+            primary_symbol = self.state["symbol"]
             interval = self.state["interval"]
             cfg = self.strategy_config()
-            df, source = await fetch_ohlcv(symbol, interval, limit=160)
-            signal = evaluate_latest_signal(df, cfg)
-            meta = predict_latest_meta_signal(df)
-            price = float(signal["price"])
-            atr = float(signal["atr"])
+            multi_pair = bool(self.state.get("multiPairScan", True))
+            max_open = int(self.state.get("maxOpenPositions", 3))
 
-            self.state["lastSignal"] = {**signal, "meta": meta}
+            symbols_to_scan = list(SUPPORTED_SYMBOLS) if multi_pair else [primary_symbol]
+            for open_sym in list(self.state["positions"].keys()):
+                if open_sym not in symbols_to_scan:
+                    symbols_to_scan.append(open_sym)
+
+            async def _fetch_one(sym: str):
+                try:
+                    df, source = await fetch_ohlcv(sym, interval, limit=140)
+                    return sym, df, source, None
+                except Exception as exc:
+                    return sym, None, "", exc
+
+            results = await asyncio.gather(*(_fetch_one(s) for s in symbols_to_scan))
+
+            mark_prices: dict[str, float] = {}
+            evaluated: list[tuple[str, dict, dict, str]] = []
+            scan_summary: list[dict] = []
+
+            for sym, df, source, err in results:
+                if err is not None or df is None:
+                    continue
+                signal = evaluate_latest_signal(df, cfg)
+                meta = predict_latest_meta_signal(df)
+                price = float(signal["price"])
+                atr = float(signal["atr"])
+                mark_prices[sym] = price
+                evaluated.append((sym, signal, meta, source))
+
+                if sym == primary_symbol:
+                    self.state["lastSignal"] = {**signal, "meta": meta}
+                    self.state["lastSource"] = source
+                elif not self.state.get("lastSource"):
+                    self.state["lastSource"] = source
+
+                trend = (
+                    "UPTREND"
+                    if price > float(signal["emaTrend"]) and float(signal["emaFast"]) > float(signal["emaSlow"])
+                    else (
+                        "DOWNTREND"
+                        if price < float(signal["emaTrend"]) and float(signal["emaFast"]) < float(signal["emaSlow"])
+                        else "MIXED"
+                    )
+                )
+                scan_summary.append(
+                    {
+                        "symbol": sym,
+                        "price": price,
+                        "trend": trend,
+                        "rsi": signal["rsi"],
+                        "action": signal["action"],
+                        "carverForecast": meta.get("carverForecast"),
+                        "mlProbability": meta.get("mlProbability"),
+                        "metaApproved": meta.get("metaApproved"),
+                    }
+                )
+
+                pos = self.state["positions"].get(sym)
+                if pos:
+                    pos["lastPrice"] = round(price, 6)
+                    if price > float(pos["highestPrice"]):
+                        pos["highestPrice"] = round(price, 6)
+                        if cfg.trailing_stop:
+                            trailed = price - cfg.atr_sl_mult * atr
+                            if trailed > float(pos["stopLoss"]):
+                                pos["stopLoss"] = round(trailed, 6)
+
+            self.state["lastScan"] = scan_summary
             self.state["lastTickAt"] = _now_iso()
-            self.state["lastSource"] = source
-
-            mark_prices = {symbol: price}
-            pos = self.state["positions"].get(symbol)
-            if pos:
-                pos["lastPrice"] = round(price, 6)
-                if price > float(pos["highestPrice"]):
-                    pos["highestPrice"] = round(price, 6)
-                    if cfg.trailing_stop:
-                        trailed = price - cfg.atr_sl_mult * atr
-                        if trailed > float(pos["stopLoss"]):
-                            pos["stopLoss"] = round(trailed, 6)
 
             halted = self._check_daily_rollover_and_kill_switch(mark_prices)
 
-            if pos:
-                if price <= float(pos["stopLoss"]):
-                    self._close_long(symbol, price, "ATR Stop-Loss Hit")
-                elif price >= float(pos["takeProfit"]):
-                    self._close_long(symbol, price, "ATR Take-Profit Hit")
-                elif self.state["botRunning"] and signal["action"] == "SELL":
-                    self._close_long(symbol, price, "Momentum Exit Signal")
-            elif self.state["botRunning"] and not halted and signal["action"] == "BUY":
-                if meta.get("modelTrained") and not meta.get("metaApproved"):
-                    self._log(
-                        "INFO",
-                        f"AFML Meta-Filter rejected BUY on {symbol}: {meta.get('summary')}",
-                    )
-                else:
-                    try:
-                        self._open_long(symbol, price, atr, f"{signal['reason']} | {meta.get('summary')}")
-                    except ValueError as exc:
-                        self._log("INFO", f"Skipped BUY on {symbol}: {exc}")
+            for sym, signal, meta, _source in evaluated:
+                price = float(signal["price"])
+                atr = float(signal["atr"])
+                pos = self.state["positions"].get(sym)
+
+                if pos:
+                    if price <= float(pos["stopLoss"]):
+                        self._close_long(sym, price, "ATR Stop-Loss Hit")
+                    elif price >= float(pos["takeProfit"]):
+                        self._close_long(sym, price, "ATR Take-Profit Hit")
+                    elif self.state["botRunning"] and signal["action"] == "SELL":
+                        self._close_long(sym, price, "Momentum Exit Signal")
+                elif self.state["botRunning"] and not halted and signal["action"] == "BUY":
+                    if len(self.state["positions"]) >= max_open:
+                        continue
+                    if meta.get("modelTrained") and not meta.get("metaApproved"):
+                        self._log(
+                            "INFO",
+                            f"AFML Meta-Filter rejected BUY on {sym}: {meta.get('summary')}",
+                        )
+                    else:
+                        try:
+                            self._open_long(sym, price, atr, f"{signal['reason']} | {meta.get('summary')}")
+                        except ValueError as exc:
+                            self._log("INFO", f"Skipped BUY on {sym}: {exc}")
 
             self._save_sync(self.state)
             return self.snapshot()
@@ -297,6 +358,10 @@ class PaperTradingEngine:
                 self.state["interval"] = str(updates["interval"]).strip()
             if "pollSeconds" in updates:
                 self.state["pollSeconds"] = max(5, min(300, int(updates["pollSeconds"])))
+            if "multiPairScan" in updates:
+                self.state["multiPairScan"] = bool(updates["multiPairScan"])
+            if "maxOpenPositions" in updates:
+                self.state["maxOpenPositions"] = max(1, min(6, int(updates["maxOpenPositions"])))
             if "maxDailyLossPct" in updates:
                 self.state["maxDailyLossPct"] = max(0.5, min(25.0, float(updates["maxDailyLossPct"])))
                 if self.state["killSwitchTriggered"]:
@@ -381,6 +446,8 @@ class PaperTradingEngine:
             "symbol": self.state["symbol"],
             "interval": self.state["interval"],
             "pollSeconds": self.state["pollSeconds"],
+            "multiPairScan": bool(self.state.get("multiPairScan", True)),
+            "maxOpenPositions": int(self.state.get("maxOpenPositions", 3)),
             "initialBalance": round(init_bal, 2),
             "cashUsdt": round(float(self.state["cashUsdt"]), 2),
             "equityUsdt": round(equity, 2),
@@ -398,6 +465,7 @@ class PaperTradingEngine:
             "trades": trades[:40],
             "logs": self.state["logs"][:30],
             "lastSignal": self.state["lastSignal"],
+            "lastScan": self.state.get("lastScan", []),
             "lastTickAt": self.state["lastTickAt"],
             "lastSource": self.state["lastSource"],
         }

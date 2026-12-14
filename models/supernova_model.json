@@ -1,29 +1,29 @@
 {
   "project": "Supernova Quant",
   "version": "1.0.0",
-  "trainedAt": "2026-12-14T18:46:22.291383+00:00",
+  "trainedAt": "2026-12-14T18:56:40.198159+00:00",
   "symbol": "BTCUSDT",
-  "interval": "15m",
+  "interval": "1m",
   "source": "Binance",
-  "samples": 424,
-  "positiveRatePct": 35.14,
+  "samples": 425,
+  "positiveRatePct": 39.53,
   "params": {
-    "ptMult": 2.2,
-    "slMult": 1.5,
-    "horizon": 16,
+    "ptMult": 2.0,
+    "slMult": 1.4,
+    "horizon": 15,
     "l2Reg": 1.5,
-    "embargoBars": 20,
+    "embargoBars": 19,
     "probThreshold": 0.54
   },
   "validation": {
     "method": "Purged & Embargoed Walk-Forward CV (AFML Ch. 7)",
-    "oosSamples": 336,
-    "oosSignalsTaken": 72,
-    "oosAccuracyPct": 57.44,
-    "oosPrecisionPct": 40.28,
-    "oosAuc": 0.42,
-    "oosCumReturnPct": -17.8,
-    "permutationPValue": 0.4826,
+    "oosSamples": 340,
+    "oosSignalsTaken": 159,
+    "oosAccuracyPct": 50.0,
+    "oosPrecisionPct": 38.36,
+    "oosAuc": 0.496,
+    "oosCumReturnPct": -40.62,
+    "permutationPValue": 0.6517,
     "statisticallySignificant": false
   },
   "featureNames": [
@@ -39,92 +39,92 @@
     "trend_dist_atr"
   ],
   "scalerMean": [
-    -0.17685,
-    -0.208886,
-    -0.238669,
-    -0.033733,
-    -0.059461,
-    -0.005817,
-    -0.00668,
-    -0.075569,
-    -0.006853,
-    -0.087811
+    -0.081605,
+    -0.138943,
+    -0.145116,
+    -0.022722,
+    -0.011543,
+    -0.005072,
+    -0.016456,
+    -0.040048,
+    0.001781,
+    -0.064814
   ],
   "scalerStd": [
-    0.708532,
-    0.75939,
-    0.753019,
-    0.225177,
-    0.428215,
-    0.253947,
-    0.241247,
-    0.330119,
-    0.354582,
-    0.384157
+    0.628044,
+    0.541645,
+    0.472961,
+    0.202735,
+    0.418167,
+    0.255304,
+    0.277674,
+    0.301307,
+    0.346195,
+    0.35632
   ],
   "weights": [
-    0.281726,
-    1.219215,
-    -0.225096,
-    -0.523251,
-    -0.481165,
-    0.119854,
-    0.398438,
-    -0.12851,
-    0.154502,
-    -0.426706
+    0.075335,
+    0.151809,
+    -0.284161,
+    -0.204723,
+    -0.242058,
+    0.130457,
+    0.106028,
+    -0.041514,
+    -0.20478,
+    -0.040493
   ],
-  "bias": -0.082167,
+  "bias": -0.016112,
   "featureImportance": [
     {
-      "feature": "ewmac_med_16_64",
-      "weight": 1.2192,
-      "absWeight": 1.2192
-    },
-    {
-      "feature": "rsi_14_norm",
-      "weight": -0.5233,
-      "absWeight": 0.5233
+      "feature": "ewmac_slow_32_128",
+      "weight": -0.2842,
+      "absWeight": 0.2842
     },
     {
       "feature": "bollinger_z_20",
-      "weight": -0.4812,
-      "absWeight": 0.4812
-    },
-    {
-      "feature": "trend_dist_atr",
-      "weight": -0.4267,
-      "absWeight": 0.4267
-    },
-    {
-      "feature": "ret_5_vol_norm",
-      "weight": 0.3984,
-      "absWeight": 0.3984
-    },
-    {
-      "feature": "ewmac_fast_8_32",
-      "weight": 0.2817,
-      "absWeight": 0.2817
-    },
-    {
-      "feature": "ewmac_slow_32_128",
-      "weight": -0.2251,
-      "absWeight": 0.2251
+      "weight": -0.2421,
+      "absWeight": 0.2421
     },
     {
       "feature": "volume_z_20",
-      "weight": 0.1545,
-      "absWeight": 0.1545
+      "weight": -0.2048,
+      "absWeight": 0.2048
     },
     {
-      "feature": "vol_regime_ratio",
-      "weight": -0.1285,
-      "absWeight": 0.1285
+      "feature": "rsi_14_norm",
+      "weight": -0.2047,
+      "absWeight": 0.2047
+    },
+    {
+      "feature": "ewmac_med_16_64",
+      "weight": 0.1518,
+      "absWeight": 0.1518
     },
     {
       "feature": "ret_1_vol_norm",
-      "weight": 0.1199,
-      "absWeight": 0.1199
+      "weight": 0.1305,
+      "absWeight": 0.1305
+    },
+    {
+      "feature": "ret_5_vol_norm",
+      "weight": 0.106,
+      "absWeight": 0.106
+    },
+    {
+      "feature": "ewmac_fast_8_32",
+      "weight": 0.0753,
+      "absWeight": 0.0753
+    },
+    {
+      "feature": "vol_regime_ratio",
+      "weight": -0.0415,
+      "absWeight": 0.0415
+    },
+    {
+      "feature": "trend_dist_atr",
+      "weight": -0.0405,
+      "absWeight": 0.0405
     }
   ],
   "references": [
