@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Supernova Quant · Systematic Crypto Trading &amp; ML Terminal</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">SQ</div>
+      <div>
+        <div class="brand-title">Supernova Quant</div>
+        <div class="brand-sub">Carver EWMAC · AFML Triple-Barrier ML · ATR Risk Controls</div>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <span class="badge badge-paper" title="Zero real money at risk. Uses live public exchange prices with virtual USDT.">
+        PAPER SIMULATOR · ZERO REAL RISK
+      </span>
+      <span id="botStatusBadge" class="badge badge-idle">BOT IDLE</span>
+      <span id="sourceBadge" class="badge badge-source">FEED: CONNECTING…</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="btnStartStop" class="btn btn-primary">Start Auto-Bot</button>
+      <button id="btnTick" class="btn btn-secondary">Run 1 Tick</button>
+      <button id="btnReset" class="btn btn-ghost" title="Reset paper wallet back to 10,000 USDT">Reset $10k</button>
+    </div>
+  </header>
+
+  <div id="killSwitchBanner" class="kill-banner hidden">
+    <strong>KILL-SWITCH ACTIVE:</strong>
+    <span id="killSwitchText">Daily drawdown limit reached.</span>
+    <button id="btnResetFromBanner" class="btn btn-danger btn-xs">Reset Account</button>
+  </div>
+
+  <!-- Live 6-Pair Ticker Bar -->
+  <section class="ticker-bar" id="tickerBar" aria-label="Live Crypto Tickers">
+    <div class="ticker-loading">Fetching live public market tickers…</div>
+  </section>
+
+  <!-- Portfolio KPI Strip -->
+  <section class="kpi-grid">
+    <article class="kpi-card">
+      <div class="kpi-label">Paper Equity (USDT)</div>
+      <div class="kpi-value" id="kpiEquity">$10,000.00</div>
+      <div class="kpi-meta" id="kpiInitial">Initial: $10,000.00</div>
+    </article>
+    <article class="kpi-card">
+      <div class="kpi-label">Available Cash</div>
+      <div class="kpi-value" id="kpiCash">$10,000.00</div>
+      <div class="kpi-meta" id="kpiPositionsCount">0 open positions</div>
+    </article>
+    <article class="kpi-card">
+      <div class="kpi-label">Total Net P&amp;L</div>
+      <div class="kpi-value" id="kpiTotalPnl">$0.00</div>
+      <div class="kpi-meta" id="kpiTotalPnlPct">0.00%</div>
+    </article>
+    <article class="kpi-card">
+      <div class="kpi-label">Daily P&amp;L / Kill-Switch</div>
+      <div class="kpi-value" id="kpiDailyPnl">$0.00</div>
+      <div class="kpi-meta" id="kpiKillLimit">Limit: -3.0% / day</div>
+    </article>
+    <article class="kpi-card">
+      <div class="kpi-label">Win Rate / Closed Trades</div>
+      <div class="kpi-value" id="kpiWinRate">0.0%</div>
+      <div class="kpi-meta" id="kpiClosedCount">0 closed trades</div>
+    </article>
+  </section>
+
+  <!-- Main Workspace: Chart + Right Control Column -->
+  <main class="workspace">
+    <!-- Left: Live Candlestick + RSI Chart -->
+    <section class="panel chart-panel">
+      <div class="panel-header">
+        <div class="chart-controls">
+          <select id="selectSymbol" class="input-select" aria-label="Trading Pair">
+            <option value="BTCUSDT">BTC / USDT</option>
+            <option value="ETHUSDT">ETH / USDT</option>
+            <option value="SOLUSDT">SOL / USDT</option>
+            <option value="BNBUSDT">BNB / USDT</option>
+            <option value="XRPUSDT">XRP / USDT</option>
+            <option value="DOGEUSDT">DOGE / USDT</option>
+          </select>
+          <div class="interval-group" id="intervalGroup">
+            <button data-interval="1m" class="pill">1m</button>
+            <button data-interval="5m" class="pill">5m</button>
+            <button data-interval="15m" class="pill active">15m</button>
+            <button data-interval="1h" class="pill">1h</button>
+            <button data-interval="4h" class="pill">4h</button>
+            <button data-interval="1d" class="pill">1d</button>
+          </div>
+          <button id="btnRefreshChart" class="btn btn-ghost btn-xs">Refresh</button>
+        </div>
+
+        <div class="signal-pill-wrap">
+          <span class="legend-dot" style="background:#f59e0b"></span><span class="legend-txt">EMA Fast</span>
+          <span class="legend-dot" style="background:#38bdf8"></span><span class="legend-txt">EMA Slow</span>
+          <span class="legend-dot" style="background:#a855f7"></span><span class="legend-txt">EMA Trend</span>
+          <span id="liveSignalBadge" class="badge badge-hold">SIGNAL: HOLD</span>
+        </div>
+      </div>
+
+      <div class="chart-canvas-wrap">
+        <canvas id="priceChart"></canvas>
+        <div id="chartTooltip" class="chart-tooltip hidden"></div>
+      </div>
+
+      <div class="signal-footer" id="signalFooter">
+        Evaluating live candle indicators…
+      </div>
+    </section>
+
+    <!-- Right: Manual Execution + Strategy Config -->
+    <aside class="side-column">
+      <!-- Manual Paper Trade Ticket -->
+      <section class="panel ticket-panel">
+        <div class="panel-header">
+          <h2>Paper Order Ticket</h2>
+          <span class="muted" id="ticketSymbol">BTCUSDT</span>
+        </div>
+        <div class="ticket-body">
+          <div class="field-row">
+            <label for="manualUsdt">Order Size (USDT)</label>
+            <input id="manualUsdt" type="number" min="25" step="50" value="1000" class="input-num" />
+          </div>
+          <div class="quick-amounts">
+            <button type="button" class="pill" data-amt="250">$250</button>
+            <button type="button" class="pill" data-amt="1000">$1,000</button>
+            <button type="button" class="pill" data-amt="2500">$2,500</button>
+          </div>
+          <div class="ticket-actions">
+            <button id="btnManualBuy" class="btn btn-buy">Paper Buy Long</button>
+            <button id="btnManualClose" class="btn btn-sell">Close Position</button>
+          </div>
+          <p class="hint-text">Auto-attaches ATR Stop-Loss &amp; Take-Profit with 0.10% fee &amp; 0.03% slippage.</p>
+        </div>
+      </section>
+
+      <!-- Strategy & Risk Controls -->
+      <section class="panel config-panel">
+        <div class="panel-header">
+          <h2>Strategy &amp; Risk Rules</h2>
+          <button id="btnSaveConfig" class="btn btn-primary btn-xs">Apply Rules</button>
+        </div>
+        <form id="configForm" class="config-grid">
+          <label>EMA Fast <input type="number" id="cfgEmaFast" min="3" max="50" value="9" /></label>
+          <label>EMA Slow <input type="number" id="cfgEmaSlow" min="8" max="120" value="21" /></label>
+          <label>EMA Trend <input type="number" id="cfgEmaTrend" min="20" max="250" value="50" /></label>
+          <label>Poll (sec) <input type="number" id="cfgPollSec" min="5" max="300" value="15" /></label>
+          <label>RSI Min <input type="number" id="cfgRsiMin" min="25" max="65" step="1" value="48" /></label>
+          <label>RSI Max <input type="number" id="cfgRsiMax" min="50" max="85" step="1" value="68" /></label>
+          <label>ATR SL × <input type="number" id="cfgAtrSl" min="0.5" max="6" step="0.1" value="1.8" /></label>
+          <label>ATR TP × <input type="number" id="cfgAtrTp" min="1.0" max="10" step="0.1" value="3.2" /></label>
+          <label>Risk / Trade % <input type="number" id="cfgRiskPct" min="0.25" max="10" step="0.25" value="2.0" /></label>
+          <label>Max Pos % <input type="number" id="cfgMaxPosPct" min="5" max="80" step="1" value="25" /></label>
+          <label>Kill-Switch % <input type="number" id="cfgKillPct" min="0.5" max="25" step="0.5" value="3.0" /></label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="cfgTrailing" checked />
+            <span>Trailing ATR Stop</span>
+          </label>
+        </form>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Bottom Tabbed Workspace -->
+  <section class="panel bottom-panel">
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="positions">Open Positions (<span id="tabPosCount">0</span>)</button>
+      <button class="tab" data-tab="ml">ML Trainer &amp; Research</button>
+      <button class="tab" data-tab="backtest">Historical Backtester</button>
+      <button class="tab" data-tab="trades">Paper Trade Ledger (<span id="tabTradeCount">0</span>)</button>
+      <button class="tab" data-tab="logs">Bot Activity Log</button>
+    </div>
+
+    <!-- Tab 1: Open Positions -->
+    <div id="tab-positions" class="tab-content active">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th>Qty</th>
+              <th>Entry Price</th>
+              <th>Mark Price</th>
+              <th>Stop-Loss</th>
+              <th>Take-Profit</th>
+              <th>Unrealized P&amp;L</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="positionsTbody">
+            <tr><td colspan="8" class="empty-cell">No open paper positions. Start the Auto-Bot or place a manual Paper Buy.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 1B: ML Trainer & Research Library -->
+    <div id="tab-ml" class="tab-content">
+      <div class="backtest-bar">
+        <label>Training Candles
+          <select id="mlLimit" class="input-select">
+            <option value="320">320 candles</option>
+            <option value="500" selected>500 candles</option>
+            <option value="800">800 candles</option>
+          </select>
+        </label>
+        <label>PT Barrier (×ATR)
+          <input id="mlPt" type="number" step="0.1" value="2.2" class="input-num" style="width:74px" />
+        </label>
+        <label>SL Barrier (×ATR)
+          <input id="mlSl" type="number" step="0.1" value="1.5" class="input-num" style="width:74px" />
+        </label>
+        <label>Horizon (bars)
+          <input id="mlHorizon" type="number" step="1" value="16" class="input-num" style="width:70px" />
+        </label>
+        <button id="btnTrainMl" class="btn btn-primary">Train Supernova ML Model</button>
+        <span id="mlMeta" class="muted">Triple-Barrier Labeling + Purged &amp; Embargoed Walk-Forward CV + Permutation p-value.</span>
+      </div>
+
+      <div id="mlStatsGrid" class="bt-stats-grid"></div>
+
+      <div class="ml-two-col">
+        <div class="ml-subpanel">
+          <h3>Learned Feature Weights (L2 Regularized)</h3>
+          <div id="mlFeaturesList" class="feature-list">
+            <div class="empty-cell">Train the model to inspect learned feature weights.</div>
+          </div>
+        </div>
+        <div class="ml-subpanel">
+          <h3>Supernova Quant Research Library</h3>
+          <div id="referencesList" class="ref-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Historical Backtester -->
+    <div id="tab-backtest" class="tab-content">
+      <div class="backtest-bar">
+        <label>Candles Lookback
+          <select id="btLimit" class="input-select">
+            <option value="200">200 candles</option>
+            <option value="320" selected>320 candles</option>
+            <option value="500">500 candles</option>
+            <option value="800">800 candles</option>
+          </select>
+        </label>
+        <label>Initial Capital (USDT)
+          <input id="btCapital" type="number" min="100" step="1000" value="10000" class="input-num" style="width:120px" />
+        </label>
+        <button id="btnRunBacktest" class="btn btn-primary">Run Historical Backtest</button>
+        <span id="btMeta" class="muted">Tests current Strategy &amp; Risk Rules on live exchange history.</span>
+      </div>
+
+      <div id="btResultsWrap" class="hidden">
+        <div class="bt-stats-grid" id="btStatsGrid"></div>
+        <div class="bt-chart-wrap">
+          <canvas id="equityChart"></canvas>
+        </div>
+        <div class="table-wrap" style="margin-top:12px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Entry Time</th>
+                <th>Exit Time</th>
+                <th>Entry</th>
+                <th>Exit</th>
+                <th>Qty</th>
+                <th>Net P&amp;L</th>
+                <th>Return</th>
+                <th>Exit Reason</th>
+              </tr>
+            </thead>
+            <tbody id="btTradesTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: Paper Trade Ledger -->
+    <div id="tab-trades" class="tab-content">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Closed At (UTC)</th>
+              <th>Symbol</th>
+              <th>Entry</th>
+              <th>Exit</th>
+              <th>Qty</th>
+              <th>Net P&amp;L (USDT)</th>
+              <th>Return %</th>
+              <th>Exit Reason</th>
+            </tr>
+          </thead>
+          <tbody id="tradesTbody">
+            <tr><td colspan="8" class="empty-cell">No closed paper trades yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 4: Bot Activity Log -->
+    <div id="tab-logs" class="tab-content">
+      <div id="logsList" class="logs-list">
+        <div class="empty-cell">Waiting for bot activity…</div>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

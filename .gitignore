@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/paper_state.json
+.env
+
+# Keep copyrighted local reference textbooks out of GitHub (tracked locally in references/local-library/)
+references/local-library/
+*.pdf
+*.epub

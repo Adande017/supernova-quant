@@ -1,0 +1,403 @@
+"""Stateful Paper Trading Broker with ATR SL/TP, Trailing Stop, and Daily Loss Kill-Switch."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+import uuid
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .market_data import fetch_ohlcv
+from .ml_trainer import predict_latest_meta_signal
+from .strategy import StrategyConfig, evaluate_latest_signal
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+STATE_FILE = DATA_DIR / "paper_state.json"
+
+
+def _utc_day() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _default_state() -> dict:
+    return {
+        "mode": "PAPER_SIMULATOR",
+        "initialBalance": 10_000.0,
+        "cashUsdt": 10_000.0,
+        "dayStartDate": _utc_day(),
+        "dayStartEquity": 10_000.0,
+        "maxDailyLossPct": 3.0,
+        "killSwitchTriggered": False,
+        "killSwitchReason": "",
+        "botRunning": False,
+        "symbol": "BTCUSDT",
+        "interval": "15m",
+        "pollSeconds": 15,
+        "strategy": asdict(StrategyConfig()),
+        "positions": {},  # symbol -> { id, symbol, qty, entryPrice, stopLoss, takeProfit, highestPrice, openedAt, entryFee }
+        "trades": [],
+        "logs": [],
+        "lastSignal": None,
+        "lastTickAt": None,
+        "lastSource": "",
+    }
+
+
+class PaperTradingEngine:
+    def __init__(self) -> None:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        self.state = self._load()
+        self._lock = asyncio.Lock()
+        self._task: asyncio.Task | None = None
+
+    def _load(self) -> dict:
+        if STATE_FILE.exists():
+            try:
+                loaded = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+                base = _default_state()
+                base.update(loaded)
+                base["botRunning"] = False  # Always start safe until user toggles Start
+                return base
+            except Exception:
+                pass
+        st = _default_state()
+        self._save_sync(st)
+        return st
+
+    def _save_sync(self, st: dict) -> None:
+        tmp = STATE_FILE.with_suffix(f".{os.getpid()}.{int(time.time()*1000)}.tmp")
+        tmp.write_text(json.dumps(st, indent=2), encoding="utf-8")
+        os.replace(tmp, STATE_FILE)
+
+    def _log(self, level: str, message: str) -> None:
+        self.state["logs"].insert(0, {"time": _now_iso(), "level": level, "message": message})
+        self.state["logs"] = self.state["logs"][:80]
+
+    def strategy_config(self) -> StrategyConfig:
+        raw = self.state.get("strategy", {})
+        defaults = asdict(StrategyConfig())
+        merged = {k: raw.get(k, v) for k, v in defaults.items()}
+        return StrategyConfig(**merged)
+
+    def _compute_equity(self, mark_prices: dict[str, float]) -> float:
+        eq = float(self.state["cashUsdt"])
+        for sym, pos in self.state["positions"].items():
+            px = mark_prices.get(sym, float(pos["entryPrice"]))
+            eq += float(pos["qty"]) * px
+        return eq
+
+    def _check_daily_rollover_and_kill_switch(self, mark_prices: dict[str, float]) -> bool:
+        today = _utc_day()
+        equity = self._compute_equity(mark_prices)
+        if self.state.get("dayStartDate") != today:
+            self.state["dayStartDate"] = today
+            self.state["dayStartEquity"] = round(equity, 2)
+            self.state["killSwitchTriggered"] = False
+            self.state["killSwitchReason"] = ""
+
+        day_start = max(1.0, float(self.state.get("dayStartEquity", self.state["initialBalance"])))
+        dd_pct = ((day_start - equity) / day_start) * 100.0
+        max_loss = float(self.state.get("maxDailyLossPct", 3.0))
+        if dd_pct >= max_loss and not self.state["killSwitchTriggered"]:
+            self.state["killSwitchTriggered"] = True
+            self.state["killSwitchReason"] = (
+                f"Daily drawdown reached {dd_pct:.2f}% (limit {max_loss:.1f}%). Auto-trading halted."
+            )
+            self.state["botRunning"] = False
+            self._log("WARN", self.state["killSwitchReason"])
+            return True
+        return bool(self.state["killSwitchTriggered"])
+
+    def _open_long(self, symbol: str, price: float, atr: float, reason: str, custom_usdt: float | None = None) -> dict:
+        if symbol in self.state["positions"]:
+            raise ValueError(f"Position already open for {symbol}.")
+        cfg = self.strategy_config()
+        cash = float(self.state["cashUsdt"])
+        fill = price * (1.0 + cfg.slippage_pct / 100.0)
+        effective_atr = atr if atr > 0 else fill * 0.012
+        sl = max(fill * 0.85, fill - cfg.atr_sl_mult * effective_atr)
+        tp = fill + cfg.atr_tp_mult * effective_atr
+
+        if custom_usdt is not None:
+            notional = min(cash * 0.98, max(25.0, float(custom_usdt)))
+        else:
+            risk_per_unit = max(1e-9, fill - sl)
+            risk_budget = cash * (cfg.risk_per_trade_pct / 100.0)
+            max_notional = cash * (cfg.max_position_pct / 100.0)
+            notional = min(max_notional, (risk_budget / risk_per_unit) * fill)
+
+        fee = notional * (cfg.fee_pct / 100.0)
+        if notional < 25.0 or cash < notional + fee:
+            raise ValueError("Insufficient virtual USDT balance for this order.")
+
+        qty = notional / fill
+        self.state["cashUsdt"] = round(cash - notional - fee, 4)
+        pos = {
+            "id": f"POS-{uuid.uuid4().hex[:6].upper()}",
+            "symbol": symbol,
+            "qty": round(qty, 8),
+            "entryPrice": round(fill, 6),
+            "lastPrice": round(fill, 6),
+            "stopLoss": round(sl, 6),
+            "takeProfit": round(tp, 6),
+            "highestPrice": round(fill, 6),
+            "entryFee": round(fee, 4),
+            "notionalUsdt": round(notional, 2),
+            "reason": reason,
+            "openedAt": _now_iso(),
+        }
+        self.state["positions"][symbol] = pos
+        self._log("BUY", f"Opened LONG {symbol} · {pos['qty']:.5f} @ ${fill:,.4f} (SL ${sl:,.4f} / TP ${tp:,.4f})")
+        self._save_sync(self.state)
+        return pos
+
+    def _close_long(self, symbol: str, price: float, reason: str) -> dict:
+        pos = self.state["positions"].get(symbol)
+        if not pos:
+            raise ValueError(f"No open position for {symbol}.")
+        cfg = self.strategy_config()
+        fill = price * (1.0 - cfg.slippage_pct / 100.0)
+        qty = float(pos["qty"])
+        gross = qty * fill
+        exit_fee = gross * (cfg.fee_pct / 100.0)
+        net = gross - exit_fee
+        cost_basis = qty * float(pos["entryPrice"]) + float(pos.get("entryFee", 0.0))
+        pnl = net - cost_basis
+        pnl_pct = (pnl / max(1e-9, cost_basis)) * 100.0
+
+        self.state["cashUsdt"] = round(float(self.state["cashUsdt"]) + net, 4)
+        del self.state["positions"][symbol]
+
+        trade = {
+            "id": f"TRD-{uuid.uuid4().hex[:6].upper()}",
+            "symbol": symbol,
+            "qty": round(qty, 8),
+            "entryPrice": float(pos["entryPrice"]),
+            "exitPrice": round(fill, 6),
+            "pnlUsdt": round(pnl, 2),
+            "pnlPct": round(pnl_pct, 2),
+            "feesUsdt": round(float(pos.get("entryFee", 0.0)) + exit_fee, 4),
+            "reason": reason,
+            "openedAt": pos["openedAt"],
+            "closedAt": _now_iso(),
+        }
+        self.state["trades"].insert(0, trade)
+        self.state["trades"] = self.state["trades"][:200]
+        self._log("SELL", f"Closed {symbol} @ ${fill:,.4f} ({reason}) · P&L ${pnl:+.2f} ({pnl_pct:+.2f}%)")
+        self._save_sync(self.state)
+        return trade
+
+    async def tick_once(self) -> dict:
+        async with self._lock:
+            symbol = self.state["symbol"]
+            interval = self.state["interval"]
+            cfg = self.strategy_config()
+            df, source = await fetch_ohlcv(symbol, interval, limit=160)
+            signal = evaluate_latest_signal(df, cfg)
+            meta = predict_latest_meta_signal(df)
+            price = float(signal["price"])
+            atr = float(signal["atr"])
+
+            self.state["lastSignal"] = {**signal, "meta": meta}
+            self.state["lastTickAt"] = _now_iso()
+            self.state["lastSource"] = source
+
+            mark_prices = {symbol: price}
+            pos = self.state["positions"].get(symbol)
+            if pos:
+                pos["lastPrice"] = round(price, 6)
+                if price > float(pos["highestPrice"]):
+                    pos["highestPrice"] = round(price, 6)
+                    if cfg.trailing_stop:
+                        trailed = price - cfg.atr_sl_mult * atr
+                        if trailed > float(pos["stopLoss"]):
+                            pos["stopLoss"] = round(trailed, 6)
+
+            halted = self._check_daily_rollover_and_kill_switch(mark_prices)
+
+            if pos:
+                if price <= float(pos["stopLoss"]):
+                    self._close_long(symbol, price, "ATR Stop-Loss Hit")
+                elif price >= float(pos["takeProfit"]):
+                    self._close_long(symbol, price, "ATR Take-Profit Hit")
+                elif self.state["botRunning"] and signal["action"] == "SELL":
+                    self._close_long(symbol, price, "Momentum Exit Signal")
+            elif self.state["botRunning"] and not halted and signal["action"] == "BUY":
+                if meta.get("modelTrained") and not meta.get("metaApproved"):
+                    self._log(
+                        "INFO",
+                        f"AFML Meta-Filter rejected BUY on {symbol}: {meta.get('summary')}",
+                    )
+                else:
+                    try:
+                        self._open_long(symbol, price, atr, f"{signal['reason']} | {meta.get('summary')}")
+                    except ValueError as exc:
+                        self._log("INFO", f"Skipped BUY on {symbol}: {exc}")
+
+            self._save_sync(self.state)
+            return self.snapshot()
+
+    async def _loop(self) -> None:
+        while self.state.get("botRunning"):
+            try:
+                await self.tick_once()
+            except Exception as exc:
+                self._log("ERROR", f"Bot tick error: {exc}")
+                self._save_sync(self.state)
+            await asyncio.sleep(max(5, int(self.state.get("pollSeconds", 15))))
+
+    async def start_bot(self) -> dict:
+        async with self._lock:
+            if self.state.get("killSwitchTriggered"):
+                raise ValueError("Daily loss kill-switch is active. Reset account or raise limit first.")
+            self.state["botRunning"] = True
+            self._log("INFO", f"Auto Paper Bot STARTED on {self.state['symbol']} ({self.state['interval']}).")
+            self._save_sync(self.state)
+            if self._task is None or self._task.done():
+                self._task = asyncio.create_task(self._loop())
+            return self.snapshot()
+
+    async def stop_bot(self) -> dict:
+        async with self._lock:
+            self.state["botRunning"] = False
+            self._log("INFO", "Auto Paper Bot STOPPED.")
+            self._save_sync(self.state)
+            return self.snapshot()
+
+    async def manual_order(self, action: str, symbol: str, usdt_amount: float | None = None) -> dict:
+        async with self._lock:
+            sym = symbol.upper().strip()
+            df, source = await fetch_ohlcv(sym, self.state["interval"], limit=80)
+            sig = evaluate_latest_signal(df, self.strategy_config())
+            price = float(sig["price"])
+            atr = float(sig["atr"])
+            self.state["lastSource"] = source
+
+            if action.upper() == "BUY":
+                pos = self._open_long(sym, price, atr, "Manual Paper Buy", custom_usdt=usdt_amount)
+                return {"action": "BUY", "position": pos, "state": self.snapshot()}
+            if action.upper() == "CLOSE":
+                trade = self._close_long(sym, price, "Manual Paper Close")
+                return {"action": "CLOSE", "trade": trade, "state": self.snapshot()}
+            raise ValueError("Action must be BUY or CLOSE.")
+
+    async def update_config(self, updates: dict) -> dict:
+        async with self._lock:
+            if "symbol" in updates:
+                self.state["symbol"] = str(updates["symbol"]).upper().strip()
+            if "interval" in updates:
+                self.state["interval"] = str(updates["interval"]).strip()
+            if "pollSeconds" in updates:
+                self.state["pollSeconds"] = max(5, min(300, int(updates["pollSeconds"])))
+            if "maxDailyLossPct" in updates:
+                self.state["maxDailyLossPct"] = max(0.5, min(25.0, float(updates["maxDailyLossPct"])))
+                if self.state["killSwitchTriggered"]:
+                    self.state["killSwitchTriggered"] = False
+                    self.state["killSwitchReason"] = ""
+
+            strat = self.state.get("strategy", asdict(StrategyConfig()))
+            for key, lo, hi, cast in (
+                ("ema_fast", 3, 50, int),
+                ("ema_slow", 8, 120, int),
+                ("ema_trend", 20, 250, int),
+                ("rsi_buy_min", 25.0, 65.0, float),
+                ("rsi_buy_max", 50.0, 85.0, float),
+                ("atr_sl_mult", 0.5, 6.0, float),
+                ("atr_tp_mult", 1.0, 10.0, float),
+                ("risk_per_trade_pct", 0.25, 10.0, float),
+                ("max_position_pct", 5.0, 80.0, float),
+            ):
+                if key in updates and updates[key] is not None:
+                    strat[key] = max(lo, min(hi, cast(updates[key])))
+            if "trailing_stop" in updates:
+                strat["trailing_stop"] = bool(updates["trailing_stop"])
+            self.state["strategy"] = strat
+            self._log("INFO", f"Updated bot settings ({self.state['symbol']} {self.state['interval']}).")
+            self._save_sync(self.state)
+            return self.snapshot()
+
+    async def reset_account(self, initial_balance: float = 10_000.0) -> dict:
+        async with self._lock:
+            bal = max(100.0, min(1_000_000.0, float(initial_balance)))
+            keep_sym = self.state["symbol"]
+            keep_int = self.state["interval"]
+            keep_strat = self.state["strategy"]
+            self.state = _default_state()
+            self.state["initialBalance"] = bal
+            self.state["cashUsdt"] = bal
+            self.state["dayStartEquity"] = bal
+            self.state["symbol"] = keep_sym
+            self.state["interval"] = keep_int
+            self.state["strategy"] = keep_strat
+            self._log("INFO", f"Paper trading account reset to ${bal:,.2f} USDT.")
+            self._save_sync(self.state)
+            return self.snapshot()
+
+    def snapshot(self) -> dict:
+        mark_prices = {
+            sym: float(pos.get("lastPrice", pos["entryPrice"]))
+            for sym, pos in self.state["positions"].items()
+        }
+        equity = self._compute_equity(mark_prices)
+        init_bal = float(self.state["initialBalance"])
+        total_pnl = equity - init_bal
+        total_pnl_pct = (total_pnl / max(1.0, init_bal)) * 100.0
+
+        day_start = float(self.state.get("dayStartEquity", init_bal))
+        daily_pnl = equity - day_start
+        daily_pnl_pct = (daily_pnl / max(1.0, day_start)) * 100.0
+
+        positions_list = []
+        for sym, pos in self.state["positions"].items():
+            last_px = float(pos.get("lastPrice", pos["entryPrice"]))
+            qty = float(pos["qty"])
+            entry = float(pos["entryPrice"])
+            upnl = (last_px - entry) * qty
+            upnl_pct = ((last_px - entry) / max(1e-9, entry)) * 100.0
+            positions_list.append(
+                {
+                    **pos,
+                    "unrealizedPnl": round(upnl, 2),
+                    "unrealizedPnlPct": round(upnl_pct, 2),
+                    "marketValue": round(qty * last_px, 2),
+                }
+            )
+
+        trades = self.state["trades"]
+        wins = sum(1 for t in trades if t["pnlUsdt"] > 0)
+        win_rate = round((wins / len(trades)) * 100.0, 1) if trades else 0.0
+
+        return {
+            "mode": self.state["mode"],
+            "botRunning": self.state["botRunning"],
+            "symbol": self.state["symbol"],
+            "interval": self.state["interval"],
+            "pollSeconds": self.state["pollSeconds"],
+            "initialBalance": round(init_bal, 2),
+            "cashUsdt": round(float(self.state["cashUsdt"]), 2),
+            "equityUsdt": round(equity, 2),
+            "totalPnlUsdt": round(total_pnl, 2),
+            "totalPnlPct": round(total_pnl_pct, 2),
+            "dailyPnlUsdt": round(daily_pnl, 2),
+            "dailyPnlPct": round(daily_pnl_pct, 2),
+            "maxDailyLossPct": self.state["maxDailyLossPct"],
+            "killSwitchTriggered": self.state["killSwitchTriggered"],
+            "killSwitchReason": self.state["killSwitchReason"],
+            "winRatePct": win_rate,
+            "totalClosedTrades": len(trades),
+            "strategy": self.state["strategy"],
+            "positions": positions_list,
+            "trades": trades[:40],
+            "logs": self.state["logs"][:30],
+            "lastSignal": self.state["lastSignal"],
+            "lastTickAt": self.state["lastTickAt"],
+            "lastSource": self.state["lastSource"],
+        }
