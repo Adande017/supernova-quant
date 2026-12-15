@@ -14,15 +14,15 @@ class StrategyConfig:
     ema_trend: int = 50
     rsi_period: int = 14
     rsi_buy_min: float = 48.0
-    rsi_buy_max: float = 68.0
+    rsi_buy_max: float = 66.0
     rsi_exit_overbought: float = 76.0
     allow_short: bool = True
-    rsi_short_min: float = 32.0
+    rsi_short_min: float = 34.0
     rsi_short_max: float = 52.0
     rsi_exit_oversold: float = 24.0
     atr_period: int = 14
-    atr_sl_mult: float = 1.8
-    atr_tp_mult: float = 3.2
+    atr_sl_mult: float = 2.2
+    atr_tp_mult: float = 3.8
     trailing_stop: bool = True
     risk_per_trade_pct: float = 2.0
     max_position_pct: float = 25.0
@@ -57,37 +57,21 @@ def compute_indicators(df: pd.DataFrame, cfg: StrategyConfig) -> pd.DataFrame:
     ).max(axis=1)
     out["atr"] = tr.ewm(alpha=1.0 / cfg.atr_period, min_periods=cfg.atr_period, adjust=False).mean().bfill()
 
-    # Crossover flags
+    # Clean confirmed crossover flags (no noisy mid-candle continuation whipsaws)
     prev_fast = out["ema_fast"].shift(1)
     prev_slow = out["ema_slow"].shift(1)
     bullish_cross = (prev_fast <= prev_slow) & (out["ema_fast"] > out["ema_slow"])
-    bullish_continuation = (
-        (out["ema_fast"] > out["ema_slow"])
-        & (out["close"] > out["ema_trend"])
-        & (out["rsi"] >= cfg.rsi_buy_min)
-        & (out["rsi"] <= cfg.rsi_buy_max)
-        & (out["close"] > out["ema_fast"])
-        & (out["close"].shift(1) <= prev_fast)
-    )
     bearish_cross = (prev_fast >= prev_slow) & (out["ema_fast"] < out["ema_slow"])
-    bearish_continuation = (
-        (out["ema_fast"] < out["ema_slow"])
-        & (out["close"] < out["ema_trend"])
-        & (out["rsi"] >= cfg.rsi_short_min)
-        & (out["rsi"] <= cfg.rsi_short_max)
-        & (out["close"] < out["ema_fast"])
-        & (out["close"].shift(1) >= prev_fast)
-    )
 
     out["buy_signal"] = (
-        (bullish_cross | bullish_continuation)
+        bullish_cross
         & (out["close"] > out["ema_trend"])
         & (out["rsi"] >= cfg.rsi_buy_min)
         & (out["rsi"] <= cfg.rsi_buy_max)
     )
     out["sell_signal"] = bearish_cross | (out["rsi"] >= cfg.rsi_exit_overbought)
     out["short_signal"] = (
-        (bearish_cross | bearish_continuation)
+        bearish_cross
         & (out["close"] < out["ema_trend"])
         & (out["rsi"] >= cfg.rsi_short_min)
         & (out["rsi"] <= cfg.rsi_short_max)
@@ -180,12 +164,12 @@ def run_backtest(
         close = float(row["close"])
         atr = float(row["atr"])
 
-        # Manage open position (LONG or SHORT)
+        # Manage open position (LONG or SHORT) with profit-protected trailing stop
         if qty > 0.0 and side == "LONG":
             if high > extreme_price:
                 extreme_price = high
-                if cfg.trailing_stop:
-                    trailed = extreme_price - cfg.atr_sl_mult * atr
+                if cfg.trailing_stop and (extreme_price - entry_price) >= 1.2 * atr:
+                    trailed = max(entry_price * 1.0025, extreme_price - cfg.atr_sl_mult * atr)
                     if trailed > stop_loss:
                         stop_loss = trailed
 
@@ -229,8 +213,8 @@ def run_backtest(
         elif qty > 0.0 and side == "SHORT":
             if low < extreme_price:
                 extreme_price = low
-                if cfg.trailing_stop:
-                    trailed = extreme_price + cfg.atr_sl_mult * atr
+                if cfg.trailing_stop and (entry_price - extreme_price) >= 1.2 * atr:
+                    trailed = min(entry_price * 0.9975, extreme_price + cfg.atr_sl_mult * atr)
                     if trailed < stop_loss:
                         stop_loss = trailed
 

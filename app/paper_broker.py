@@ -14,7 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .market_data import SUPPORTED_SYMBOLS, fetch_ohlcv
-from .ml_trainer import predict_latest_meta_signal
+from .market_intel import get_market_intel
+from .ml_trainer import load_supernova_model, predict_latest_meta_signal, train_supernova_model
 from .strategy import StrategyConfig, evaluate_latest_signal
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -48,6 +49,11 @@ def _default_state() -> dict:
         "pollSeconds": 15,
         "multiPairScan": True,
         "maxOpenPositions": 3,
+        "autoRetrainHours": 6.0,
+        "cooldownMinutes": 45,
+        "cooldownUntil": {},  # symbol -> unix timestamp
+        "lastAutoRetrainAt": None,
+        "lastIntel": None,
         "strategy": asdict(StrategyConfig()),
         "positions": {},  # symbol -> { id, symbol, qty, entryPrice, stopLoss, takeProfit, highestPrice, openedAt, entryFee }
         "trades": [],
@@ -358,12 +364,71 @@ class PaperTradingEngine:
         }
         self.state["trades"].insert(0, trade)
         self._append_jsonl(TRADES_ARCHIVE, trade)
+        if "Stop-Loss" in reason:
+            cd_min = int(self.state.get("cooldownMinutes", 45))
+            self.state.setdefault("cooldownUntil", {})[symbol] = time.time() + cd_min * 60.0
         self._log("TRADE", f"Closed {side} {symbol} @ ${fill:,.4f} ({reason}) · P&L ${pnl:+.2f} ({pnl_pct:+.2f}%)")
         self._save_sync(self.state)
         return trade
 
+    async def _maybe_auto_retrain(self) -> None:
+        hours = float(self.state.get("autoRetrainHours", 6.0))
+        if hours <= 0:
+            return
+        model = load_supernova_model()
+        needs_train = model is None
+        if model and model.get("trainedAt"):
+            try:
+                trained_dt = datetime.fromisoformat(model["trainedAt"].replace("Z", "+00:00"))
+                age_hours = (datetime.now(timezone.utc) - trained_dt).total_seconds() / 3600.0
+                if age_hours >= hours:
+                    needs_train = True
+            except Exception:
+                needs_train = True
+
+        if not needs_train:
+            return
+
+        sym = self.state.get("symbol", "BTCUSDT")
+        interval = self.state.get("interval", "15m")
+        try:
+            df, source = await fetch_ohlcv(sym, interval, limit=500)
+            artifact = train_supernova_model(df, symbol=sym, interval=interval, source=source)
+            v = artifact.get("validation", {})
+            self.state["lastAutoRetrainAt"] = artifact.get("trainedAt")
+            self._log(
+                "ML",
+                f"Autonomous ML Auto-Retrain on {sym} ({interval}) · {artifact.get('samples')} samples · "
+                f"OOS Acc {v.get('oosAccuracyPct')}% · p={v.get('permutationPValue')}",
+            )
+        except Exception as exc:
+            self._log("WARN", f"Autonomous ML Auto-Retrain skipped: {exc}")
+
+    async def _htf_bias(self, symbol: str, cfg: StrategyConfig) -> str:
+        """Check Higher-Timeframe (1h) macro trend to avoid fighting the primary trend."""
+        try:
+            df_1h, _ = await fetch_ohlcv(symbol, "1h", limit=80)
+            sig_1h = evaluate_latest_signal(df_1h, cfg)
+            px = float(sig_1h["price"])
+            ef = float(sig_1h["emaFast"])
+            es = float(sig_1h["emaSlow"])
+            et = float(sig_1h["emaTrend"])
+            rsi_1h = float(sig_1h["rsi"])
+            if px > et and ef > es:
+                return "BULLISH"
+            if px < et and ef < es:
+                return "BEARISH_OVERSOLD" if rsi_1h < 34.0 else "BEARISH"
+            return "NEUTRAL"
+        except Exception:
+            return "NEUTRAL"
+
     async def tick_once(self) -> dict:
         async with self._lock:
+            # 1. Autonomous ML self-retraining (every 6h) & Live News/Macro Intel (cached 5m)
+            await self._maybe_auto_retrain()
+            intel = await get_market_intel()
+            self.state["lastIntel"] = intel
+
             primary_symbol = self.state["symbol"]
             interval = self.state["interval"]
             cfg = self.strategy_config()
@@ -429,20 +494,21 @@ class PaperTradingEngine:
                 pos = self.state["positions"].get(sym)
                 if pos:
                     pos["lastPrice"] = round(price, 6)
+                    entry_p = float(pos["entryPrice"])
                     if pos.get("side", "LONG") == "SHORT":
-                        low_p = float(pos.get("lowestPrice", pos["entryPrice"]))
+                        low_p = float(pos.get("lowestPrice", entry_p))
                         if price < low_p:
                             pos["lowestPrice"] = round(price, 6)
-                            if cfg.trailing_stop:
-                                trailed = price + cfg.atr_sl_mult * atr
+                            if cfg.trailing_stop and (entry_p - price) >= 1.2 * atr:
+                                trailed = min(entry_p * 0.9975, price + cfg.atr_sl_mult * atr)
                                 if trailed < float(pos["stopLoss"]):
                                     pos["stopLoss"] = round(trailed, 6)
                     else:
-                        high_p = float(pos.get("highestPrice", pos["entryPrice"]))
+                        high_p = float(pos.get("highestPrice", entry_p))
                         if price > high_p:
                             pos["highestPrice"] = round(price, 6)
-                            if cfg.trailing_stop:
-                                trailed = price - cfg.atr_sl_mult * atr
+                            if cfg.trailing_stop and (price - entry_p) >= 1.2 * atr:
+                                trailed = max(entry_p * 1.0025, price - cfg.atr_sl_mult * atr)
                                 if trailed > float(pos["stopLoss"]):
                                     pos["stopLoss"] = round(trailed, 6)
 
@@ -450,6 +516,8 @@ class PaperTradingEngine:
             self.state["lastTickAt"] = _now_iso()
 
             halted = self._check_daily_rollover_and_kill_switch(mark_prices)
+            now_ts = time.time()
+            cooldowns = self.state.get("cooldownUntil", {})
 
             for sym, signal, meta, _source in evaluated:
                 price = float(signal["price"])
@@ -473,20 +541,36 @@ class PaperTradingEngine:
                         elif self.state["botRunning"] and signal["action"] in ("SELL", "SHORT"):
                             self._close_position(sym, price, "Momentum Exit Signal")
                 elif self.state["botRunning"] and not halted and len(self.state["positions"]) < max_open:
+                    if float(cooldowns.get(sym, 0)) > now_ts:
+                        continue
                     if signal["action"] == "BUY":
+                        if not intel.get("allowLong", True):
+                            self._log("INFO", f"News/Macro Intel blocked LONG on {sym}: {intel.get('guardrailNote')}")
+                            continue
+                        htf = await self._htf_bias(sym, cfg)
+                        if htf in ("BEARISH", "BEARISH_OVERSOLD"):
+                            self._log("INFO", f"1h Macro Trend filter blocked LONG on {sym} (1h={htf}).")
+                            continue
                         if meta.get("modelTrained") and not meta.get("metaApproved"):
                             self._log("INFO", f"AFML Meta-Filter rejected LONG on {sym}: {meta.get('summary')}")
                         else:
                             try:
-                                self._open_long(sym, price, atr, f"{signal['reason']} | {meta.get('summary')}")
+                                self._open_long(sym, price, atr, f"{signal['reason']} | 1h={htf} | Intel={intel.get('regime')}")
                             except ValueError as exc:
                                 self._log("INFO", f"Skipped LONG on {sym}: {exc}")
                     elif cfg.allow_short and signal["action"] == "SHORT":
+                        if not intel.get("allowShort", True):
+                            self._log("INFO", f"News/Macro Intel blocked SHORT on {sym}: {intel.get('guardrailNote')}")
+                            continue
+                        htf = await self._htf_bias(sym, cfg)
+                        if htf in ("BULLISH", "BEARISH_OVERSOLD"):
+                            self._log("INFO", f"1h Macro Trend filter blocked SHORT on {sym} (1h={htf} — avoiding squeeze/bottom).")
+                            continue
                         if meta.get("modelTrained") and not meta.get("shortMetaApproved"):
                             self._log("INFO", f"AFML Meta-Filter rejected SHORT on {sym}: {meta.get('summary')}")
                         else:
                             try:
-                                self._open_short(sym, price, atr, f"{signal['reason']} | {meta.get('summary')}")
+                                self._open_short(sym, price, atr, f"{signal['reason']} | 1h={htf} | Intel={intel.get('regime')}")
                             except ValueError as exc:
                                 self._log("INFO", f"Skipped SHORT on {sym}: {exc}")
 
@@ -670,6 +754,9 @@ class PaperTradingEngine:
             "lifetimeEventCount": len(self._read_jsonl(ACTIVITY_ARCHIVE)),
             "lastSignal": self.state["lastSignal"],
             "lastScan": self.state.get("lastScan", []),
+            "lastIntel": self.state.get("lastIntel"),
+            "autoRetrainHours": float(self.state.get("autoRetrainHours", 6.0)),
+            "lastAutoRetrainAt": self.state.get("lastAutoRetrainAt"),
             "lastTickAt": self.state["lastTickAt"],
             "lastSource": self.state["lastSource"],
         }

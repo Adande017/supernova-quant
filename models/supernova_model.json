@@ -1,12 +1,12 @@
 {
   "project": "Supernova Quant",
   "version": "1.0.0",
-  "trainedAt": "2026-12-15T04:41:32.630645+00:00",
+  "trainedAt": "2026-12-15T22:33:47.084349+00:00",
   "symbol": "BTCUSDT",
   "interval": "15m",
   "source": "Binance",
   "samples": 424,
-  "positiveRatePct": 31.6,
+  "positiveRatePct": 37.97,
   "params": {
     "ptMult": 2.2,
     "slMult": 1.5,
@@ -18,11 +18,11 @@
   "validation": {
     "method": "Purged & Embargoed Walk-Forward CV (AFML Ch. 7)",
     "oosSamples": 336,
-    "oosSignalsTaken": 132,
-    "oosAccuracyPct": 67.56,
-    "oosPrecisionPct": 55.3,
-    "oosAuc": 0.611,
-    "oosCumReturnPct": -9.16,
+    "oosSignalsTaken": 204,
+    "oosAccuracyPct": 58.63,
+    "oosPrecisionPct": 45.59,
+    "oosAuc": 0.69,
+    "oosCumReturnPct": -35.31,
     "permutationPValue": 0.005,
     "statisticallySignificant": false
   },
@@ -39,92 +39,92 @@
     "trend_dist_atr"
   ],
   "scalerMean": [
-    -0.158688,
-    -0.194711,
-    -0.249713,
-    -0.029439,
-    -0.064613,
-    -0.006605,
-    -0.01018,
-    -0.05489,
-    -0.00316,
-    -0.070479
+    -0.076989,
+    -0.113057,
+    -0.110195,
+    -0.018664,
+    -0.027798,
+    -0.003172,
+    0.001859,
+    -0.064036,
+    0.00116,
+    -0.051899
   ],
   "scalerStd": [
-    0.695825,
-    0.746665,
-    0.745745,
-    0.221639,
-    0.43414,
-    0.254089,
-    0.241213,
-    0.343227,
-    0.355535,
-    0.366713
+    0.707656,
+    0.706226,
+    0.747064,
+    0.248192,
+    0.440466,
+    0.258102,
+    0.260785,
+    0.332145,
+    0.357475,
+    0.39801
   ],
   "weights": [
-    0.199995,
-    1.221093,
-    -0.114308,
-    -0.418591,
-    -0.655748,
-    0.150934,
-    0.270007,
-    -0.363475,
-    0.237523,
-    -0.160092
+    0.100048,
+    0.649438,
+    -0.023839,
+    -0.182972,
+    -0.554652,
+    0.101681,
+    0.436139,
+    -0.217799,
+    -0.077111,
+    -0.203227
   ],
-  "bias": -0.157935,
+  "bias": -0.036873,
   "featureImportance": [
     {
       "feature": "ewmac_med_16_64",
-      "weight": 1.2211,
-      "absWeight": 1.2211
+      "weight": 0.6494,
+      "absWeight": 0.6494
     },
     {
       "feature": "bollinger_z_20",
-      "weight": -0.6557,
-      "absWeight": 0.6557
-    },
-    {
-      "feature": "rsi_14_norm",
-      "weight": -0.4186,
-      "absWeight": 0.4186
-    },
-    {
-      "feature": "vol_regime_ratio",
-      "weight": -0.3635,
-      "absWeight": 0.3635
+      "weight": -0.5547,
+      "absWeight": 0.5547
     },
     {
       "feature": "ret_5_vol_norm",
-      "weight": 0.27,
-      "absWeight": 0.27
+      "weight": 0.4361,
+      "absWeight": 0.4361
     },
     {
-      "feature": "volume_z_20",
-      "weight": 0.2375,
-      "absWeight": 0.2375
-    },
-    {
-      "feature": "ewmac_fast_8_32",
-      "weight": 0.2,
-      "absWeight": 0.2
+      "feature": "vol_regime_ratio",
+      "weight": -0.2178,
+      "absWeight": 0.2178
     },
     {
       "feature": "trend_dist_atr",
-      "weight": -0.1601,
-      "absWeight": 0.1601
+      "weight": -0.2032,
+      "absWeight": 0.2032
+    },
+    {
+      "feature": "rsi_14_norm",
+      "weight": -0.183,
+      "absWeight": 0.183
     },
     {
       "feature": "ret_1_vol_norm",
-      "weight": 0.1509,
-      "absWeight": 0.1509
+      "weight": 0.1017,
+      "absWeight": 0.1017
+    },
+    {
+      "feature": "ewmac_fast_8_32",
+      "weight": 0.1,
+      "absWeight": 0.1
+    },
+    {
+      "feature": "volume_z_20",
+      "weight": -0.0771,
+      "absWeight": 0.0771
     },
     {
       "feature": "ewmac_slow_32_128",
-      "weight": -0.1143,
-      "absWeight": 0.1143
+      "weight": -0.0238,
+      "absWeight": 0.0238
     }
   ],
   "references": [

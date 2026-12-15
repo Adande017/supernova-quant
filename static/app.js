@@ -767,6 +767,7 @@ function bindEvents() {
   $("btnSaveConfig").addEventListener("click", saveConfig);
   $("btnRunBacktest").addEventListener("click", runBacktest);
   $("btnTrainMl").addEventListener("click", trainMlModel);
+  $("btnRefreshIntel").addEventListener("click", () => loadIntel(true));
 
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.addEventListener("click", () => {
@@ -908,15 +909,81 @@ function renderMlPanel() {
     .join("");
 }
 
+/* ---------- Live News & Macro Intelligence ---------- */
+async function loadIntel(force = false) {
+  try {
+    const res = await api(force ? "/api/intel/refresh" : "/api/intel", { method: force ? "POST" : "GET" });
+    renderIntel(res.intel);
+    if (force) showToast("Live News, Fear & Greed, and Funding Rates refreshed.");
+  } catch (err) {
+    console.error("Intel error:", err);
+  }
+}
+
+function renderIntel(intel) {
+  if (!intel) return;
+  const badge = $("intelBadge");
+  if (badge) {
+    badge.className = "badge";
+    if (intel.regime === "BULLISH") badge.classList.add("badge-buy");
+    else if (intel.regime === "BEARISH" || intel.regime === "SHORT_SQUEEZE_RISK") badge.classList.add("badge-sell");
+    else badge.classList.add("badge-hold");
+    const fng = intel.fearGreed ? intel.fearGreed.value : 50;
+    badge.textContent = `INTEL: ${intel.regime} (${intel.compositeScore >= 0 ? "+" : ""}${intel.compositeScore}) · F&G ${fng}`;
+  }
+
+  const sumEl = $("intelSummary");
+  if (sumEl) {
+    sumEl.textContent = `${intel.guardrailNote} | Active Sources: ${(intel.sourcesActive || []).join(" · ")}`;
+  }
+
+  const grid = $("intelStatsGrid");
+  if (grid) {
+    const fng = intel.fearGreed || { value: 50, classification: "Neutral" };
+    const scCls = intel.compositeScore >= 0 ? "pos" : "neg";
+    grid.innerHTML = `
+      <div class="bt-stat"><div class="lbl">Composite Sentiment</div><div class="val ${scCls}">${intel.compositeScore >= 0 ? "+" : ""}${intel.compositeScore} / 100</div></div>
+      <div class="bt-stat"><div class="lbl">Market Regime</div><div class="val">${intel.regime}</div></div>
+      <div class="bt-stat"><div class="lbl">Crypto Fear &amp; Greed</div><div class="val">${fng.value} (${fng.classification})</div></div>
+      <div class="bt-stat"><div class="lbl">Avg Futures Funding</div><div class="val">${Number(intel.avgFundingPct || 0).toFixed(4)}%</div></div>
+      <div class="bt-stat"><div class="lbl">Auto-Long Guardrail</div><div class="val ${intel.allowLong ? "pos" : "neg"}">${intel.allowLong ? "OPEN" : "PAUSED"}</div></div>
+      <div class="bt-stat"><div class="lbl">Auto-Short Guardrail</div><div class="val ${intel.allowShort ? "pos" : "neg"}">${intel.allowShort ? "OPEN" : "PAUSED"}</div></div>
+    `;
+  }
+
+  const list = $("intelHeadlines");
+  if (list) {
+    const items = intel.headlines || [];
+    if (!items.length) {
+      list.innerHTML = `<div class="empty-cell">No headlines fetched yet. Click Refresh Live News.</div>`;
+    } else {
+      list.innerHTML = items
+        .map((h) => {
+          const sCls = h.sentiment > 0 ? "pos" : h.sentiment < 0 ? "neg" : "muted";
+          const tag = h.sentiment > 0 ? `+${h.sentiment}` : String(h.sentiment);
+          return `
+            <div class="ref-item">
+              <div class="ref-title">
+                <a href="${h.link || "#"}" target="_blank" rel="noopener noreferrer">${h.title} ↗</a>
+              </div>
+              <div class="ref-applied">${h.source} · ${h.published || "Live"} · Sentiment: <strong class="${sCls}">${tag}</strong></div>
+            </div>`;
+        })
+        .join("");
+    }
+  }
+}
+
 /* ---------- Boot ---------- */
 async function boot() {
   bindEvents();
-  await Promise.all([loadTickers(), loadCandles(), loadPaperState(), loadMlStatus()]);
+  await Promise.all([loadTickers(), loadCandles(), loadPaperState(), loadMlStatus(), loadIntel(false)]);
   setInterval(() => {
     loadTickers();
     loadPaperState();
   }, 12000);
   setInterval(loadCandles, 20000);
+  setInterval(() => loadIntel(false), 180000);
 }
 
 boot();

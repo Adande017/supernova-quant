@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .market_data import SUPPORTED_INTERVALS, SUPPORTED_SYMBOLS, fetch_ohlcv, fetch_tickers
+from .market_intel import get_market_intel
 from .ml_trainer import (
     RESEARCH_CITATIONS,
     load_supernova_model,
@@ -241,6 +242,18 @@ async def api_ml_train(req: TrainRequest) -> dict:
 @app.get("/api/references")
 async def api_references() -> dict:
     return {"ok": True, "project": "Supernova Quant", "references": RESEARCH_CITATIONS}
+
+
+@app.get("/api/intel")
+async def api_intel() -> dict:
+    intel = await get_market_intel(force_refresh=False)
+    return {"ok": True, "intel": intel}
+
+
+@app.post("/api/intel/refresh")
+async def api_intel_refresh() -> dict:
+    intel = await get_market_intel(force_refresh=True)
+    return {"ok": True, "intel": intel}
 
 
 @app.get("/api/history/trades")

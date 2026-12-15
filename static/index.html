@@ -21,6 +21,7 @@
         PAPER SIMULATOR · ZERO REAL RISK
       </span>
       <span id="botStatusBadge" class="badge badge-idle">BOT IDLE</span>
+      <span id="intelBadge" class="badge badge-hold">INTEL: LOADING…</span>
       <span id="sourceBadge" class="badge badge-source">FEED: CONNECTING…</span>
     </div>
 
@@ -180,6 +181,7 @@
   <section class="panel bottom-panel">
     <div class="tabs" role="tablist">
       <button class="tab active" data-tab="positions">Open Positions (<span id="tabPosCount">0</span>)</button>
+      <button class="tab" data-tab="intel">News &amp; Macro Intel</button>
       <button class="tab" data-tab="ml">ML Trainer &amp; Research</button>
       <button class="tab" data-tab="backtest">Historical Backtester</button>
       <button class="tab" data-tab="trades">Permanent Trade History (<span id="tabTradeCount">0</span>)</button>
@@ -207,6 +209,16 @@
           </tbody>
         </table>
       </div>
+    </div>
+
+    <!-- Tab 1A: Live News & Macro Intelligence -->
+    <div id="tab-intel" class="tab-content">
+      <div class="backtest-bar" style="justify-content:space-between;">
+        <span id="intelSummary" class="muted">Aggregating Google News, Yahoo Finance, Wikipedia, Crypto Fear &amp; Greed, and Binance Futures Funding Rates…</span>
+        <button id="btnRefreshIntel" class="btn btn-secondary btn-xs">Refresh Live News</button>
+      </div>
+      <div id="intelStatsGrid" class="bt-stats-grid"></div>
+      <div id="intelHeadlines" class="ref-list" style="margin-top:10px;"></div>
     </div>
 
     <!-- Tab 1B: ML Trainer & Research Library -->
