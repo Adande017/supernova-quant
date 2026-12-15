@@ -1,0 +1,48 @@
+{"time": "2026-12-15T06:36:28.121038+00:00", "level": "INFO", "message": "Paper trading account reset to $10,000.00 USDT."}
+{"time": "2026-12-15T06:36:28.159749+00:00", "level": "INFO", "message": "Updated bot settings (BTCUSDT 15m)."}
+{"time": "2026-12-15T06:36:28.182037+00:00", "level": "INFO", "message": "Auto Paper Bot STARTED on BTCUSDT (15m)."}
+{"time": "2026-12-15T07:15:15.565456+00:00", "level": "TRADE", "message": "Opened SHORT BTCUSDT · 0.05651 @ $44,238.1546 (SL $44,744.2171 / TP $43,338.4878)"}
+{"time": "2026-12-15T07:45:52.725339+00:00", "level": "TRADE", "message": "Opened SHORT XRPUSDT · 2542.97773 @ $0.7371 (SL $0.7428 / TP $0.7269)"}
+{"time": "2026-12-15T07:49:51.672668+00:00", "level": "TRADE", "message": "Opened SHORT ETHUSDT · 1.02685 @ $1,368.5693 (SL $1,382.0040 / TP $1,344.6853)"}
+{"time": "2026-12-15T08:33:01.679342+00:00", "level": "TRADE", "message": "Closed SHORT BTCUSDT @ $44,322.3427 (Short ATR Stop-Loss Hit) · P&L $-9.76 (-0.39%)"}
+{"time": "2026-12-15T08:33:39.380839+00:00", "level": "TRADE", "message": "Closed SHORT ETHUSDT @ $1,367.5701 (Short ATR Stop-Loss Hit) · P&L $-1.78 (-0.13%)"}
+{"time": "2026-12-15T08:45:23.971984+00:00", "level": "TRADE", "message": "Opened SHORT SOLUSDT · 36.81777 @ $55.0835 (SL $55.6152 / TP $54.1381)"}
+{"time": "2026-12-15T08:49:01.482706+00:00", "level": "TRADE", "message": "Closed SHORT XRPUSDT @ $0.7385 (Short ATR Stop-Loss Hit) · P&L $-7.42 (-0.40%)"}
+{"time": "2026-12-15T09:00:41.363711+00:00", "level": "TRADE", "message": "Closed SHORT SOLUSDT @ $55.6067 (Short Cover Signal) · P&L $-23.34 (-1.15%)"}
+{"time": "2026-12-15T09:01:07.817908+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.5/20 · AFML Long: 2.2% / Short: 97.8% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:04:05.203481+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.7/20 · AFML Long: 2.7% / Short: 97.3% (min 54%) · Vol-Target: 0.71x"}
+{"time": "2026-12-15T09:04:58.793589+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.4/20 · AFML Long: 2.7% / Short: 97.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:05:26.314946+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.1/20 · AFML Long: 2.7% / Short: 97.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:05:52.682813+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.4/20 · AFML Long: 3.0% / Short: 97.0% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:06:12.577150+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.1/20 · AFML Long: 3.0% / Short: 97.0% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:06:30.651975+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.0/20 · AFML Long: 3.0% / Short: 97.0% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:06:48.846425+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.1/20 · AFML Long: 3.1% / Short: 96.9% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:07:07.040622+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.0/20 · AFML Long: 3.2% / Short: 96.8% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:07:25.076621+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.1/20 · AFML Long: 3.5% / Short: 96.5% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:07:43.370728+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.1/20 · AFML Long: 3.6% / Short: 96.4% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:08:01.531178+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.8/20 · AFML Long: 3.5% / Short: 96.5% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:08:19.727092+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.9/20 · AFML Long: 3.6% / Short: 96.4% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:08:37.947748+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.9/20 · AFML Long: 3.7% / Short: 96.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:08:57.662566+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.8/20 · AFML Long: 3.7% / Short: 96.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:09:15.806892+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.8/20 · AFML Long: 3.7% / Short: 96.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:09:33.885850+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.4/20 · AFML Long: 3.5% / Short: 96.5% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:09:52.068306+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.5/20 · AFML Long: 3.6% / Short: 96.4% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:10:10.131711+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.9/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:10:28.399535+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -15.0/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:10:46.739158+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.7/20 · AFML Long: 3.7% / Short: 96.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:11:04.814678+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.7/20 · AFML Long: 3.7% / Short: 96.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:11:30.435845+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.8/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:11:48.604217+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.8/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:12:14.265838+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.7/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:12:32.411145+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.5/20 · AFML Long: 3.7% / Short: 96.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:12:50.544557+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.5/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:13:08.650423+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.3/20 · AFML Long: 3.7% / Short: 96.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:13:27.145162+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.5/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:13:45.231858+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.5/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:14:03.329195+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.5/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:14:21.403992+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.2/20 · AFML Long: 3.7% / Short: 96.3% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:14:39.486354+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.5/20 · AFML Long: 3.8% / Short: 96.2% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:14:57.692058+00:00", "level": "INFO", "message": "AFML Meta-Filter rejected LONG on SOLUSDT: Carver Forecast: -14.6/20 · AFML Long: 3.9% / Short: 96.1% (min 54%) · Vol-Target: 0.70x"}
+{"time": "2026-12-15T09:40:48.367635+00:00", "level": "INFO", "message": "Auto Paper Bot STARTED on BTCUSDT (15m)."}
+{"time": "2026-12-15T09:41:29.505195+00:00", "level": "TRADE", "message": "Opened SHORT ETHUSDT · 1.81929 @ $1,368.3494 (SL $1,383.5156 / TP $1,341.3872)"}
+{"time": "2026-12-15T09:50:38.615456+00:00", "level": "INFO", "message": "Auto Paper Bot STARTED on BTCUSDT (15m)."}

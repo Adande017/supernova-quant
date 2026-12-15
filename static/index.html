@@ -182,8 +182,8 @@
       <button class="tab active" data-tab="positions">Open Positions (<span id="tabPosCount">0</span>)</button>
       <button class="tab" data-tab="ml">ML Trainer &amp; Research</button>
       <button class="tab" data-tab="backtest">Historical Backtester</button>
-      <button class="tab" data-tab="trades">Paper Trade Ledger (<span id="tabTradeCount">0</span>)</button>
-      <button class="tab" data-tab="logs">Bot Activity Log</button>
+      <button class="tab" data-tab="trades">Permanent Trade History (<span id="tabTradeCount">0</span>)</button>
+      <button class="tab" data-tab="logs">Permanent Activity Log (<span id="tabLogCount">0</span>)</button>
     </div>
 
     <!-- Tab 1: Open Positions -->
@@ -291,8 +291,12 @@
       </div>
     </div>
 
-    <!-- Tab 3: Paper Trade Ledger -->
+    <!-- Tab 3: Permanent Trade History -->
     <div id="tab-trades" class="tab-content">
+      <div class="backtest-bar" style="justify-content:space-between;">
+        <span class="muted"><strong>Permanent Append-Only Archive:</strong> Saved in <code>data/history/trades_archive.jsonl</code> — never deleted even when you reset the paper wallet.</span>
+        <a href="/api/history/trades.csv" class="btn btn-secondary btn-xs" style="text-decoration:none;">Download Full CSV</a>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -314,8 +318,11 @@
       </div>
     </div>
 
-    <!-- Tab 4: Bot Activity Log -->
+    <!-- Tab 4: Permanent Activity Log -->
     <div id="tab-logs" class="tab-content">
+      <div class="backtest-bar">
+        <span class="muted"><strong>Permanent Bot Audit Log:</strong> Every open, close, ML training run, setting update, and reset is permanently recorded in <code>data/history/activity_archive.jsonl</code>.</span>
+      </div>
       <div id="logsList" class="logs-list">
         <div class="empty-cell">Waiting for bot activity…</div>
       </div>

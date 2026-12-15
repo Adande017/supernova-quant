@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -227,6 +227,12 @@ async def api_ml_train(req: TrainRequest) -> dict:
             l2_reg=req.l2_reg,
             prob_threshold=req.prob_threshold,
         )
+        v = artifact.get("validation", {})
+        engine.log_external_event(
+            "ML",
+            f"Trained Supernova ML on {req.symbol.upper()} ({req.interval}) · "
+            f"{artifact.get('samples')} samples · OOS Acc {v.get('oosAccuracyPct')}% · p={v.get('permutationPValue')}",
+        )
         return {"ok": True, "model": artifact}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -235,6 +241,25 @@ async def api_ml_train(req: TrainRequest) -> dict:
 @app.get("/api/references")
 async def api_references() -> dict:
     return {"ok": True, "project": "Supernova Quant", "references": RESEARCH_CITATIONS}
+
+
+@app.get("/api/history/trades")
+async def api_history_trades(limit: int = Query(default=1000, ge=10, le=10000)) -> dict:
+    return {"ok": True, **engine.permanent_trades(limit=limit)}
+
+
+@app.get("/api/history/activity")
+async def api_history_activity(limit: int = Query(default=1000, ge=10, le=10000)) -> dict:
+    return {"ok": True, **engine.permanent_activity(limit=limit)}
+
+
+@app.get("/api/history/trades.csv")
+async def api_history_trades_csv() -> PlainTextResponse:
+    return PlainTextResponse(
+        content=engine.export_trades_csv(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="supernova_quant_trades_archive.csv"'},
+    )
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

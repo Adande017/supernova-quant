@@ -479,7 +479,7 @@ th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spa
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 280px;
+  max-height: 460px;
   overflow-y: auto;
 }
 
@@ -493,11 +493,12 @@ th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spa
   border: 1px solid var(--border);
 }
 .log-time { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.log-lvl { font-weight: 700; width: 48px; }
+.log-lvl { font-weight: 700; width: 54px; }
 .log-lvl.INFO { color: var(--sky); }
-.log-lvl.TRADE { color: var(--green); }
-.log-lvl.WARN { color: var(--amber); }
-.log-lvl.ERROR { color: var(--red); }
+.log-lvl.TRADE, .log-lvl.BUY { color: var(--green); }
+.log-lvl.ML { color: var(--violet); }
+.log-lvl.RESET, .log-lvl.WARN { color: var(--amber); }
+.log-lvl.ERROR, .log-lvl.SELL { color: var(--red); }
 
 /* Toast */
 .toast {

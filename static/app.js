@@ -438,8 +438,8 @@ function applyPaperState(st) {
     });
   }
 
-  // Closed Trades Ledger
-  $("tabTradeCount").textContent = st.trades.length;
+  // Permanent Closed Trades Ledger
+  $("tabTradeCount").textContent = st.lifetimeTradeCount ?? st.trades.length;
   const trBody = $("tradesTbody");
   if (!st.trades.length) {
     trBody.innerHTML = `<tr><td colspan="8" class="empty-cell">No closed paper trades yet.</td></tr>`;
@@ -465,7 +465,9 @@ function applyPaperState(st) {
       .join("");
   }
 
-  // Activity Logs
+  // Permanent Activity Logs
+  const logCountEl = $("tabLogCount");
+  if (logCountEl) logCountEl.textContent = st.lifetimeEventCount ?? (st.logs ? st.logs.length : 0);
   const logsEl = $("logsList");
   if (!st.logs || !st.logs.length) {
     logsEl.innerHTML = `<div class="empty-cell">No activity logged yet. Click "Run 1 Tick" or "Start Auto-Bot".</div>`;

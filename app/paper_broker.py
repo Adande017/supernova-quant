@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 import os
 import time
@@ -17,6 +19,9 @@ from .strategy import StrategyConfig, evaluate_latest_signal
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 STATE_FILE = DATA_DIR / "paper_state.json"
+HISTORY_DIR = DATA_DIR / "history"
+TRADES_ARCHIVE = HISTORY_DIR / "trades_archive.jsonl"
+ACTIVITY_ARCHIVE = HISTORY_DIR / "activity_archive.jsonl"
 
 
 def _utc_day() -> str:
@@ -57,9 +62,49 @@ def _default_state() -> dict:
 class PaperTradingEngine:
     def __init__(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        HISTORY_DIR.mkdir(parents=True, exist_ok=True)
         self.state = self._load()
+        self._backfill_archive()
         self._lock = asyncio.Lock()
         self._task: asyncio.Task | None = None
+
+    def _append_jsonl(self, path: Path, record: dict) -> None:
+        HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    def _read_jsonl(self, path: Path, limit: int | None = None) -> list[dict]:
+        if not path.exists():
+            return []
+        rows: list[dict] = []
+        with path.open("r", encoding="utf-8") as f:
+            for line in f:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    rows.append(json.loads(s))
+                except Exception:
+                    continue
+        rows.reverse()  # newest first
+        return rows[:limit] if limit else rows
+
+    def _backfill_archive(self) -> None:
+        existing_trade_ids = {t.get("id") for t in self._read_jsonl(TRADES_ARCHIVE) if t.get("id")}
+        for tr in reversed(self.state.get("trades", [])):
+            tid = tr.get("id")
+            if tid and tid not in existing_trade_ids:
+                self._append_jsonl(TRADES_ARCHIVE, tr)
+                existing_trade_ids.add(tid)
+
+        existing_log_keys = {
+            (e.get("time"), e.get("message")) for e in self._read_jsonl(ACTIVITY_ARCHIVE)
+        }
+        for lg in reversed(self.state.get("logs", [])):
+            key = (lg.get("time"), lg.get("message"))
+            if key not in existing_log_keys:
+                self._append_jsonl(ACTIVITY_ARCHIVE, lg)
+                existing_log_keys.add(key)
 
     def _load(self) -> dict:
         if STATE_FILE.exists():
@@ -81,8 +126,60 @@ class PaperTradingEngine:
         os.replace(tmp, STATE_FILE)
 
     def _log(self, level: str, message: str) -> None:
-        self.state["logs"].insert(0, {"time": _now_iso(), "level": level, "message": message})
-        self.state["logs"] = self.state["logs"][:80]
+        entry = {"time": _now_iso(), "level": level, "message": message}
+        self.state["logs"].insert(0, entry)
+        self.state["logs"] = self.state["logs"][:200]
+        self._append_jsonl(ACTIVITY_ARCHIVE, entry)
+
+    def log_external_event(self, level: str, message: str) -> None:
+        self._log(level, message)
+        self._save_sync(self.state)
+
+    def permanent_trades(self, limit: int = 500) -> dict:
+        all_trades = self._read_jsonl(TRADES_ARCHIVE)
+        total = len(all_trades)
+        wins = sum(1 for t in all_trades if float(t.get("pnlUsdt", 0)) > 0)
+        net_pnl = round(sum(float(t.get("pnlUsdt", 0)) for t in all_trades), 2)
+        total_fees = round(sum(float(t.get("feesUsdt", 0)) for t in all_trades), 4)
+        win_rate = round((wins / total) * 100.0, 1) if total else 0.0
+        return {
+            "totalLifetimeTrades": total,
+            "lifetimeNetPnlUsdt": net_pnl,
+            "lifetimeWinRatePct": win_rate,
+            "lifetimeFeesUsdt": total_fees,
+            "trades": all_trades[:limit] if limit else all_trades,
+        }
+
+    def permanent_activity(self, limit: int = 500) -> dict:
+        all_logs = self._read_jsonl(ACTIVITY_ARCHIVE)
+        return {
+            "totalLifetimeEvents": len(all_logs),
+            "events": all_logs[:limit] if limit else all_logs,
+        }
+
+    def export_trades_csv(self) -> str:
+        all_trades = self._read_jsonl(TRADES_ARCHIVE)
+        buf = io.StringIO()
+        fields = [
+            "id",
+            "openedAt",
+            "closedAt",
+            "symbol",
+            "side",
+            "qty",
+            "entryPrice",
+            "exitPrice",
+            "pnlUsdt",
+            "pnlPct",
+            "feesUsdt",
+            "reason",
+        ]
+        writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for tr in all_trades:
+            row = {**tr, "side": tr.get("side", "LONG")}
+            writer.writerow(row)
+        return buf.getvalue()
 
     def strategy_config(self) -> StrategyConfig:
         raw = self.state.get("strategy", {})
@@ -260,7 +357,7 @@ class PaperTradingEngine:
             "closedAt": _now_iso(),
         }
         self.state["trades"].insert(0, trade)
-        self.state["trades"] = self.state["trades"][:200]
+        self._append_jsonl(TRADES_ARCHIVE, trade)
         self._log("TRADE", f"Closed {side} {symbol} @ ${fill:,.4f} ({reason}) · P&L ${pnl:+.2f} ({pnl_pct:+.2f}%)")
         self._save_sync(self.state)
         return trade
@@ -499,7 +596,7 @@ class PaperTradingEngine:
             self.state["symbol"] = keep_sym
             self.state["interval"] = keep_int
             self.state["strategy"] = keep_strat
-            self._log("INFO", f"Paper trading account reset to ${bal:,.2f} USDT.")
+            self._log("RESET", f"Paper trading wallet reset to ${bal:,.2f} USDT (all lifetime history preserved in archive).")
             self._save_sync(self.state)
             return self.snapshot()
 
@@ -567,8 +664,10 @@ class PaperTradingEngine:
             "totalClosedTrades": len(trades),
             "strategy": self.state["strategy"],
             "positions": positions_list,
-            "trades": trades[:40],
-            "logs": self.state["logs"][:30],
+            "trades": self._read_jsonl(TRADES_ARCHIVE, limit=200),
+            "logs": self._read_jsonl(ACTIVITY_ARCHIVE, limit=200),
+            "lifetimeTradeCount": len(self._read_jsonl(TRADES_ARCHIVE)),
+            "lifetimeEventCount": len(self._read_jsonl(ACTIVITY_ARCHIVE)),
             "lastSignal": self.state["lastSignal"],
             "lastScan": self.state.get("lastScan", []),
             "lastTickAt": self.state["lastTickAt"],

@@ -5,6 +5,9 @@ __pycache__/
 data/paper_state.json
 .env
 
+# Permanent trade & activity history in data/history/ IS tracked and never deleted!
+!data/history/
+
 # Keep copyrighted local reference textbooks out of GitHub (tracked locally in references/local-library/)
 references/local-library/
 *.pdf
