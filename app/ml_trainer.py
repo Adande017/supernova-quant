@@ -427,6 +427,8 @@ def predict_latest_meta_signal(df: pd.DataFrame, model: dict[str, Any] | None = 
     prob = float(_sigmoid(np.array([float(((x - mu) / sd) @ w + b)]))[0])
     threshold = float(m.get("params", {}).get("probThreshold", 0.54))
     approved = prob >= threshold and carver_forecast > 0
+    short_prob = 1.0 - prob
+    short_approved = short_prob >= threshold and carver_forecast < 0
 
     # Carver Volatility-Target scalar (0.5x to 1.5x based on volatility regime)
     vol_regime = float(last["vol_regime_ratio"])
@@ -438,12 +440,14 @@ def predict_latest_meta_signal(df: pd.DataFrame, model: dict[str, Any] | None = 
         "trainedSymbol": m.get("symbol"),
         "carverForecast": carver_forecast,
         "mlProbability": round(prob * 100.0, 1),
+        "shortProbability": round(short_prob * 100.0, 1),
         "probThreshold": round(threshold * 100.0, 1),
         "metaApproved": approved,
+        "shortMetaApproved": short_approved,
         "volTargetScalar": vol_scalar,
         "summary": (
             f"Carver Forecast: {carver_forecast:+.1f}/20 · "
-            f"AFML Meta-Prob: {prob*100:.1f}% (min {threshold*100:.0f}%) · "
-            f"Vol-Target Scalar: {vol_scalar:.2f}x"
+            f"AFML Long: {prob*100:.1f}% / Short: {short_prob*100:.1f}% (min {threshold*100:.0f}%) · "
+            f"Vol-Target: {vol_scalar:.2f}x"
         ),
     }

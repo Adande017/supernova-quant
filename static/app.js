@@ -141,10 +141,13 @@ function renderSignalHeader() {
   badge.className = "badge";
   if (sig.action === "BUY") {
     badge.classList.add("badge-buy");
-    badge.textContent = "SIGNAL: BUY LONG";
-  } else if (sig.action === "SELL") {
+    badge.textContent = "SIGNAL: LONG";
+  } else if (sig.action === "SHORT") {
     badge.classList.add("badge-sell");
-    badge.textContent = "SIGNAL: EXIT / SELL";
+    badge.textContent = "SIGNAL: SHORT";
+  } else if (sig.action === "SELL" || sig.action === "COVER") {
+    badge.classList.add("badge-sell");
+    badge.textContent = `SIGNAL: ${sig.action}`;
   } else {
     badge.classList.add("badge-hold");
     badge.textContent = "SIGNAL: HOLD";
@@ -235,7 +238,7 @@ function drawPriceChart() {
     ctx.fillStyle = color;
     ctx.fillRect(x - candleW / 2, top, candleW, bodyH);
 
-    // Buy / Sell markers
+    // Buy / Short / Sell markers
     if (c.buySignal) {
       const yMark = yPrice(c.low) + 10;
       ctx.fillStyle = "#10b981";
@@ -245,9 +248,9 @@ function drawPriceChart() {
       ctx.lineTo(x + 5, yMark + 3);
       ctx.closePath();
       ctx.fill();
-    } else if (c.sellSignal) {
+    } else if (c.shortSignal || c.sellSignal) {
       const yMark = yPrice(c.high) - 10;
-      ctx.fillStyle = "#ef4444";
+      ctx.fillStyle = c.shortSignal ? "#f43f5e" : "#ef4444";
       ctx.beginPath();
       ctx.moveTo(x, yMark + 6);
       ctx.lineTo(x - 5, yMark - 3);
@@ -397,6 +400,7 @@ function applyPaperState(st) {
     $("cfgRiskPct").value = s.risk_per_trade_pct;
     $("cfgMaxPosPct").value = s.max_position_pct;
     $("cfgTrailing").checked = Boolean(s.trailing_stop);
+    $("cfgAllowShort").checked = Boolean(s.allow_short !== false);
     $("cfgMultiPair").checked = Boolean(st.multiPairScan !== false);
     $("cfgKillPct").value = st.maxDailyLossPct;
     $("cfgPollSec").value = st.pollSeconds;
@@ -413,9 +417,11 @@ function applyPaperState(st) {
       .map((p) => {
         const upnl = Number(p.unrealizedPnl || 0);
         const cls = upnl >= 0 ? "pos" : "neg";
+        const side = p.side || "LONG";
+        const sideBadge = `<span class="side-pill ${side === "SHORT" ? "side-short" : "side-long"}">${side}</span>`;
         return `
           <tr>
-            <td><strong>${p.symbol}</strong></td>
+            <td><strong>${p.symbol}</strong>${sideBadge}</td>
             <td>${Number(p.qty).toFixed(6)}</td>
             <td>$${fmtPrice(p.entryPrice)}</td>
             <td>$${fmtPrice(p.lastPrice || p.entryPrice)}</td>
@@ -441,16 +447,18 @@ function applyPaperState(st) {
     trBody.innerHTML = st.trades
       .map((t) => {
         const cls = Number(t.pnlUsdt) >= 0 ? "pos" : "neg";
+        const side = t.side || "LONG";
+        const sideBadge = `<span class="side-pill ${side === "SHORT" ? "side-short" : "side-long"}">${side}</span>`;
         return `
           <tr>
             <td>${fmtTime(t.closedAt)}</td>
-            <td><strong>${t.symbol}</strong></td>
+            <td><strong>${t.symbol}</strong>${sideBadge}</td>
             <td>$${fmtPrice(t.entryPrice)}</td>
             <td>$${fmtPrice(t.exitPrice)}</td>
             <td>${Number(t.qty).toFixed(6)}</td>
             <td class="${cls}">${Number(t.pnlUsdt) >= 0 ? "+" : ""}${fmtUsd(t.pnlUsdt)}</td>
             <td class="${cls}">${Number(t.pnlPct) >= 0 ? "+" : ""}${Number(t.pnlPct).toFixed(2)}%</td>
-            <td>${t.reason}</td>
+            <td>${t.reason} (${t.side || "LONG"})</td>
           </tr>
         `;
       })
@@ -478,14 +486,20 @@ function applyPaperState(st) {
 /* ---------- Actions ---------- */
 async function handleManualOrder(action, symOverride = null) {
   const symbol = symOverride || state.symbol;
-  const usdt = action === "BUY" ? Number($("manualUsdt").value || 1000) : null;
+  const usdt = (action === "BUY" || action === "SHORT") ? Number($("manualUsdt").value || 1000) : null;
   try {
     const res = await api("/api/paper/order", {
       method: "POST",
       body: JSON.stringify({ action, symbol, usdt_amount: usdt }),
     });
     applyPaperState(res.state);
-    showToast(action === "BUY" ? `Paper BUY filled for ${symbol}` : `Closed paper position for ${symbol}`);
+    showToast(
+      action === "BUY"
+        ? `Paper LONG filled for ${symbol}`
+        : action === "SHORT"
+          ? `Paper SHORT filled for ${symbol}`
+          : `Closed paper position for ${symbol}`
+    );
   } catch (err) {
     showToast(err.message);
   }
@@ -509,6 +523,7 @@ async function saveConfig() {
       risk_per_trade_pct: Number($("cfgRiskPct").value),
       max_position_pct: Number($("cfgMaxPosPct").value),
       trailing_stop: $("cfgTrailing").checked,
+      allow_short: $("cfgAllowShort").checked,
     },
   };
   try {
@@ -539,6 +554,7 @@ async function runBacktest() {
       atr_sl_mult: Number($("cfgAtrSl").value),
       atr_tp_mult: Number($("cfgAtrTp").value),
       trailing_stop: $("cfgTrailing").checked,
+      allow_short: $("cfgAllowShort").checked,
       risk_per_trade_pct: Number($("cfgRiskPct").value),
       max_position_pct: Number($("cfgMaxPosPct").value),
     };
@@ -588,7 +604,7 @@ function renderBacktestResults(res) {
             <td>${t.qty}</td>
             <td class="${cls}">${t.pnl >= 0 ? "+" : ""}${fmtUsd(t.pnl)}</td>
             <td class="${cls}">${t.pnlPct >= 0 ? "+" : ""}${t.pnlPct}%</td>
-            <td>${t.reason}</td>
+            <td>${t.reason} (${t.side || "LONG"})</td>
           </tr>
         `;
       })
@@ -737,6 +753,7 @@ function bindEvents() {
   $("btnResetFromBanner").addEventListener("click", doReset);
 
   $("btnManualBuy").addEventListener("click", () => handleManualOrder("BUY"));
+  $("btnManualShort").addEventListener("click", () => handleManualOrder("SHORT"));
   $("btnManualClose").addEventListener("click", () => handleManualOrder("CLOSE"));
 
   document.querySelectorAll(".quick-amounts .pill").forEach((p) => {

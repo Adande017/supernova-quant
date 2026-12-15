@@ -94,7 +94,14 @@ class PaperTradingEngine:
         eq = float(self.state["cashUsdt"])
         for sym, pos in self.state["positions"].items():
             px = mark_prices.get(sym, float(pos["entryPrice"]))
-            eq += float(pos["qty"]) * px
+            qty = float(pos["qty"])
+            entry = float(pos["entryPrice"])
+            side = pos.get("side", "LONG")
+            if side == "SHORT":
+                margin = float(pos.get("notionalUsdt", entry * qty))
+                eq += max(0.0, margin + (entry - px) * qty)
+            else:
+                eq += qty * px
         return eq
 
     def _check_daily_rollover_and_kill_switch(self, mark_prices: dict[str, float]) -> bool:
@@ -146,6 +153,7 @@ class PaperTradingEngine:
         pos = {
             "id": f"POS-{uuid.uuid4().hex[:6].upper()}",
             "symbol": symbol,
+            "side": "LONG",
             "qty": round(qty, 8),
             "entryPrice": round(fill, 6),
             "lastPrice": round(fill, 6),
@@ -158,43 +166,102 @@ class PaperTradingEngine:
             "openedAt": _now_iso(),
         }
         self.state["positions"][symbol] = pos
-        self._log("BUY", f"Opened LONG {symbol} · {pos['qty']:.5f} @ ${fill:,.4f} (SL ${sl:,.4f} / TP ${tp:,.4f})")
+        self._log("TRADE", f"Opened LONG {symbol} · {pos['qty']:.5f} @ ${fill:,.4f} (SL ${sl:,.4f} / TP ${tp:,.4f})")
         self._save_sync(self.state)
         return pos
 
-    def _close_long(self, symbol: str, price: float, reason: str) -> dict:
+    def _open_short(self, symbol: str, price: float, atr: float, reason: str, custom_usdt: float | None = None) -> dict:
+        if symbol in self.state["positions"]:
+            raise ValueError(f"Position already open for {symbol}.")
+        cfg = self.strategy_config()
+        cash = float(self.state["cashUsdt"])
+        fill = price * (1.0 - cfg.slippage_pct / 100.0)
+        effective_atr = atr if atr > 0 else fill * 0.012
+        sl = min(fill * 1.15, fill + cfg.atr_sl_mult * effective_atr)
+        tp = max(fill * 0.50, fill - cfg.atr_tp_mult * effective_atr)
+
+        if custom_usdt is not None:
+            notional = min(cash * 0.98, max(25.0, float(custom_usdt)))
+        else:
+            risk_per_unit = max(1e-9, sl - fill)
+            risk_budget = cash * (cfg.risk_per_trade_pct / 100.0)
+            max_notional = cash * (cfg.max_position_pct / 100.0)
+            notional = min(max_notional, (risk_budget / risk_per_unit) * fill)
+
+        fee = notional * (cfg.fee_pct / 100.0)
+        if notional < 25.0 or cash < notional + fee:
+            raise ValueError("Insufficient virtual USDT collateral for this short order.")
+
+        qty = notional / fill
+        self.state["cashUsdt"] = round(cash - notional - fee, 4)
+        pos = {
+            "id": f"POS-{uuid.uuid4().hex[:6].upper()}",
+            "symbol": symbol,
+            "side": "SHORT",
+            "qty": round(qty, 8),
+            "entryPrice": round(fill, 6),
+            "lastPrice": round(fill, 6),
+            "stopLoss": round(sl, 6),
+            "takeProfit": round(tp, 6),
+            "lowestPrice": round(fill, 6),
+            "entryFee": round(fee, 4),
+            "notionalUsdt": round(notional, 2),
+            "reason": reason,
+            "openedAt": _now_iso(),
+        }
+        self.state["positions"][symbol] = pos
+        self._log("TRADE", f"Opened SHORT {symbol} · {pos['qty']:.5f} @ ${fill:,.4f} (SL ${sl:,.4f} / TP ${tp:,.4f})")
+        self._save_sync(self.state)
+        return pos
+
+    def _close_position(self, symbol: str, price: float, reason: str) -> dict:
         pos = self.state["positions"].get(symbol)
         if not pos:
             raise ValueError(f"No open position for {symbol}.")
         cfg = self.strategy_config()
-        fill = price * (1.0 - cfg.slippage_pct / 100.0)
+        side = pos.get("side", "LONG")
         qty = float(pos["qty"])
-        gross = qty * fill
-        exit_fee = gross * (cfg.fee_pct / 100.0)
-        net = gross - exit_fee
-        cost_basis = qty * float(pos["entryPrice"]) + float(pos.get("entryFee", 0.0))
-        pnl = net - cost_basis
-        pnl_pct = (pnl / max(1e-9, cost_basis)) * 100.0
+        entry = float(pos["entryPrice"])
+        entry_fee = float(pos.get("entryFee", 0.0))
 
-        self.state["cashUsdt"] = round(float(self.state["cashUsdt"]) + net, 4)
+        if side == "SHORT":
+            fill = price * (1.0 + cfg.slippage_pct / 100.0)
+            exit_fee = (qty * fill) * (cfg.fee_pct / 100.0)
+            margin = float(pos.get("notionalUsdt", entry * qty))
+            raw_pnl = (entry - fill) * qty
+            pnl = raw_pnl - entry_fee - exit_fee
+            returned = max(0.0, margin + raw_pnl - exit_fee)
+            pnl_pct = (pnl / max(1e-9, margin)) * 100.0
+            self.state["cashUsdt"] = round(float(self.state["cashUsdt"]) + returned, 4)
+        else:
+            fill = price * (1.0 - cfg.slippage_pct / 100.0)
+            gross = qty * fill
+            exit_fee = gross * (cfg.fee_pct / 100.0)
+            net = gross - exit_fee
+            cost_basis = qty * entry + entry_fee
+            pnl = net - cost_basis
+            pnl_pct = (pnl / max(1e-9, cost_basis)) * 100.0
+            self.state["cashUsdt"] = round(float(self.state["cashUsdt"]) + net, 4)
+
         del self.state["positions"][symbol]
 
         trade = {
             "id": f"TRD-{uuid.uuid4().hex[:6].upper()}",
             "symbol": symbol,
+            "side": side,
             "qty": round(qty, 8),
-            "entryPrice": float(pos["entryPrice"]),
+            "entryPrice": entry,
             "exitPrice": round(fill, 6),
             "pnlUsdt": round(pnl, 2),
             "pnlPct": round(pnl_pct, 2),
-            "feesUsdt": round(float(pos.get("entryFee", 0.0)) + exit_fee, 4),
+            "feesUsdt": round(entry_fee + exit_fee, 4),
             "reason": reason,
             "openedAt": pos["openedAt"],
             "closedAt": _now_iso(),
         }
         self.state["trades"].insert(0, trade)
         self.state["trades"] = self.state["trades"][:200]
-        self._log("SELL", f"Closed {symbol} @ ${fill:,.4f} ({reason}) · P&L ${pnl:+.2f} ({pnl_pct:+.2f}%)")
+        self._log("TRADE", f"Closed {side} {symbol} @ ${fill:,.4f} ({reason}) · P&L ${pnl:+.2f} ({pnl_pct:+.2f}%)")
         self._save_sync(self.state)
         return trade
 
@@ -265,12 +332,22 @@ class PaperTradingEngine:
                 pos = self.state["positions"].get(sym)
                 if pos:
                     pos["lastPrice"] = round(price, 6)
-                    if price > float(pos["highestPrice"]):
-                        pos["highestPrice"] = round(price, 6)
-                        if cfg.trailing_stop:
-                            trailed = price - cfg.atr_sl_mult * atr
-                            if trailed > float(pos["stopLoss"]):
-                                pos["stopLoss"] = round(trailed, 6)
+                    if pos.get("side", "LONG") == "SHORT":
+                        low_p = float(pos.get("lowestPrice", pos["entryPrice"]))
+                        if price < low_p:
+                            pos["lowestPrice"] = round(price, 6)
+                            if cfg.trailing_stop:
+                                trailed = price + cfg.atr_sl_mult * atr
+                                if trailed < float(pos["stopLoss"]):
+                                    pos["stopLoss"] = round(trailed, 6)
+                    else:
+                        high_p = float(pos.get("highestPrice", pos["entryPrice"]))
+                        if price > high_p:
+                            pos["highestPrice"] = round(price, 6)
+                            if cfg.trailing_stop:
+                                trailed = price - cfg.atr_sl_mult * atr
+                                if trailed > float(pos["stopLoss"]):
+                                    pos["stopLoss"] = round(trailed, 6)
 
             self.state["lastScan"] = scan_summary
             self.state["lastTickAt"] = _now_iso()
@@ -283,25 +360,38 @@ class PaperTradingEngine:
                 pos = self.state["positions"].get(sym)
 
                 if pos:
-                    if price <= float(pos["stopLoss"]):
-                        self._close_long(sym, price, "ATR Stop-Loss Hit")
-                    elif price >= float(pos["takeProfit"]):
-                        self._close_long(sym, price, "ATR Take-Profit Hit")
-                    elif self.state["botRunning"] and signal["action"] == "SELL":
-                        self._close_long(sym, price, "Momentum Exit Signal")
-                elif self.state["botRunning"] and not halted and signal["action"] == "BUY":
-                    if len(self.state["positions"]) >= max_open:
-                        continue
-                    if meta.get("modelTrained") and not meta.get("metaApproved"):
-                        self._log(
-                            "INFO",
-                            f"AFML Meta-Filter rejected BUY on {sym}: {meta.get('summary')}",
-                        )
+                    side = pos.get("side", "LONG")
+                    if side == "SHORT":
+                        if price >= float(pos["stopLoss"]):
+                            self._close_position(sym, price, "Short ATR Stop-Loss Hit")
+                        elif price <= float(pos["takeProfit"]):
+                            self._close_position(sym, price, "Short ATR Take-Profit Hit")
+                        elif self.state["botRunning"] and signal["action"] in ("BUY", "COVER"):
+                            self._close_position(sym, price, "Short Cover Signal")
                     else:
-                        try:
-                            self._open_long(sym, price, atr, f"{signal['reason']} | {meta.get('summary')}")
-                        except ValueError as exc:
-                            self._log("INFO", f"Skipped BUY on {sym}: {exc}")
+                        if price <= float(pos["stopLoss"]):
+                            self._close_position(sym, price, "ATR Stop-Loss Hit")
+                        elif price >= float(pos["takeProfit"]):
+                            self._close_position(sym, price, "ATR Take-Profit Hit")
+                        elif self.state["botRunning"] and signal["action"] in ("SELL", "SHORT"):
+                            self._close_position(sym, price, "Momentum Exit Signal")
+                elif self.state["botRunning"] and not halted and len(self.state["positions"]) < max_open:
+                    if signal["action"] == "BUY":
+                        if meta.get("modelTrained") and not meta.get("metaApproved"):
+                            self._log("INFO", f"AFML Meta-Filter rejected LONG on {sym}: {meta.get('summary')}")
+                        else:
+                            try:
+                                self._open_long(sym, price, atr, f"{signal['reason']} | {meta.get('summary')}")
+                            except ValueError as exc:
+                                self._log("INFO", f"Skipped LONG on {sym}: {exc}")
+                    elif cfg.allow_short and signal["action"] == "SHORT":
+                        if meta.get("modelTrained") and not meta.get("shortMetaApproved"):
+                            self._log("INFO", f"AFML Meta-Filter rejected SHORT on {sym}: {meta.get('summary')}")
+                        else:
+                            try:
+                                self._open_short(sym, price, atr, f"{signal['reason']} | {meta.get('summary')}")
+                            except ValueError as exc:
+                                self._log("INFO", f"Skipped SHORT on {sym}: {exc}")
 
             self._save_sync(self.state)
             return self.snapshot()
@@ -343,12 +433,15 @@ class PaperTradingEngine:
             self.state["lastSource"] = source
 
             if action.upper() == "BUY":
-                pos = self._open_long(sym, price, atr, "Manual Paper Buy", custom_usdt=usdt_amount)
+                pos = self._open_long(sym, price, atr, "Manual Paper Long", custom_usdt=usdt_amount)
                 return {"action": "BUY", "position": pos, "state": self.snapshot()}
+            if action.upper() == "SHORT":
+                pos = self._open_short(sym, price, atr, "Manual Paper Short", custom_usdt=usdt_amount)
+                return {"action": "SHORT", "position": pos, "state": self.snapshot()}
             if action.upper() == "CLOSE":
-                trade = self._close_long(sym, price, "Manual Paper Close")
+                trade = self._close_position(sym, price, "Manual Paper Close")
                 return {"action": "CLOSE", "trade": trade, "state": self.snapshot()}
-            raise ValueError("Action must be BUY or CLOSE.")
+            raise ValueError("Action must be BUY, SHORT, or CLOSE.")
 
     async def update_config(self, updates: dict) -> dict:
         async with self._lock:
@@ -369,6 +462,7 @@ class PaperTradingEngine:
                     self.state["killSwitchReason"] = ""
 
             strat = self.state.get("strategy", asdict(StrategyConfig()))
+            src_strat = updates.get("strategy") if isinstance(updates.get("strategy"), dict) else updates
             for key, lo, hi, cast in (
                 ("ema_fast", 3, 50, int),
                 ("ema_slow", 8, 120, int),
@@ -380,10 +474,13 @@ class PaperTradingEngine:
                 ("risk_per_trade_pct", 0.25, 10.0, float),
                 ("max_position_pct", 5.0, 80.0, float),
             ):
-                if key in updates and updates[key] is not None:
-                    strat[key] = max(lo, min(hi, cast(updates[key])))
-            if "trailing_stop" in updates:
-                strat["trailing_stop"] = bool(updates["trailing_stop"])
+                val = src_strat.get(key, updates.get(key))
+                if val is not None:
+                    strat[key] = max(lo, min(hi, cast(val)))
+            if "trailing_stop" in src_strat or "trailing_stop" in updates:
+                strat["trailing_stop"] = bool(src_strat.get("trailing_stop", updates.get("trailing_stop")))
+            if "allow_short" in src_strat or "allow_short" in updates:
+                strat["allow_short"] = bool(src_strat.get("allow_short", updates.get("allow_short")))
             self.state["strategy"] = strat
             self._log("INFO", f"Updated bot settings ({self.state['symbol']} {self.state['interval']}).")
             self._save_sync(self.state)
@@ -425,14 +522,22 @@ class PaperTradingEngine:
             last_px = float(pos.get("lastPrice", pos["entryPrice"]))
             qty = float(pos["qty"])
             entry = float(pos["entryPrice"])
-            upnl = (last_px - entry) * qty
-            upnl_pct = ((last_px - entry) / max(1e-9, entry)) * 100.0
+            side = pos.get("side", "LONG")
+            if side == "SHORT":
+                upnl = (entry - last_px) * qty
+                upnl_pct = ((entry - last_px) / max(1e-9, entry)) * 100.0
+                mkt_val = max(0.0, float(pos.get("notionalUsdt", entry * qty)) + upnl)
+            else:
+                upnl = (last_px - entry) * qty
+                upnl_pct = ((last_px - entry) / max(1e-9, entry)) * 100.0
+                mkt_val = qty * last_px
             positions_list.append(
                 {
                     **pos,
+                    "side": side,
                     "unrealizedPnl": round(upnl, 2),
                     "unrealizedPnlPct": round(upnl_pct, 2),
-                    "marketValue": round(qty * last_px, 2),
+                    "marketValue": round(mkt_val, 2),
                 }
             )
 

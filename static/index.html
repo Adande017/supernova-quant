@@ -133,8 +133,9 @@
             <button type="button" class="pill" data-amt="2500">$2,500</button>
           </div>
           <div class="ticket-actions">
-            <button id="btnManualBuy" class="btn btn-buy">Paper Buy Long</button>
-            <button id="btnManualClose" class="btn btn-sell">Close Position</button>
+            <button id="btnManualBuy" class="btn btn-buy">Paper Long</button>
+            <button id="btnManualShort" class="btn btn-short">Paper Short</button>
+            <button id="btnManualClose" class="btn btn-sell">Close</button>
           </div>
           <p class="hint-text">Auto-attaches ATR Stop-Loss &amp; Take-Profit with 0.10% fee &amp; 0.03% slippage.</p>
         </div>
@@ -163,6 +164,10 @@
             <span>Trailing ATR Stop</span>
           </label>
           <label class="checkbox-label">
+            <input type="checkbox" id="cfgAllowShort" checked />
+            <span>Bi-Directional Mode (Long + Short)</span>
+          </label>
+          <label class="checkbox-label">
             <input type="checkbox" id="cfgMultiPair" checked />
             <span>Multi-Pair Auto-Scanner (All 6 Pairs, Max 3 Open)</span>
           </label>
@@ -187,7 +192,7 @@
         <table>
           <thead>
             <tr>
-              <th>Symbol</th>
+              <th>Symbol / Side</th>
               <th>Qty</th>
               <th>Entry Price</th>
               <th>Mark Price</th>
@@ -293,7 +298,7 @@
           <thead>
             <tr>
               <th>Closed At (UTC)</th>
-              <th>Symbol</th>
+              <th>Symbol / Side</th>
               <th>Entry</th>
               <th>Exit</th>
               <th>Qty</th>

@@ -150,8 +150,13 @@ body {
 .btn-ghost { background: transparent; color: var(--muted); }
 .btn-buy { background: var(--green); color: #04130d; border-color: var(--green); flex: 1; }
 .btn-buy:hover { background: #0ea472; }
-.btn-sell { background: var(--red-soft); color: #fca5a5; border-color: rgba(239,68,68,0.45); flex: 1; }
+.btn-short { background: var(--red); color: #fff; border-color: var(--red); flex: 1; }
+.btn-short:hover { background: #dc2626; }
+.btn-sell { background: var(--red-soft); color: #fca5a5; border-color: rgba(239,68,68,0.45); flex: 0.7; }
 .btn-sell:hover { background: rgba(239,68,68,0.24); }
+.side-pill { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-left: 5px; vertical-align: middle; }
+.side-long { background: var(--green-soft); color: var(--green); }
+.side-short { background: var(--red-soft); color: #fca5a5; }
 
 /* Kill Switch Banner */
 .kill-banner {

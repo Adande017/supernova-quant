@@ -44,12 +44,13 @@ class BacktestRequest(BaseModel):
     atr_sl_mult: float = Field(default=1.8, ge=0.5, le=6.0)
     atr_tp_mult: float = Field(default=3.2, ge=1.0, le=10.0)
     trailing_stop: bool = True
+    allow_short: bool = True
     risk_per_trade_pct: float = Field(default=2.0, ge=0.25, le=10.0)
     max_position_pct: float = Field(default=25.0, ge=5.0, le=80.0)
 
 
 class ManualOrderRequest(BaseModel):
-    action: str  # "BUY" | "CLOSE"
+    action: str  # "BUY" | "SHORT" | "CLOSE"
     symbol: str = "BTCUSDT"
     usdt_amount: float | None = None
 
@@ -116,6 +117,7 @@ async def api_candles(
                 "atr": round(float(r["atr"]), 6),
                 "buySignal": bool(r["buy_signal"]),
                 "sellSignal": bool(r["sell_signal"]),
+                "shortSignal": bool(r["short_signal"]),
             }
             for _, r in enriched.tail(limit).iterrows()
         ]
@@ -147,6 +149,7 @@ async def api_backtest(req: BacktestRequest) -> dict:
             atr_sl_mult=req.atr_sl_mult,
             atr_tp_mult=req.atr_tp_mult,
             trailing_stop=req.trailing_stop,
+            allow_short=req.allow_short,
             risk_per_trade_pct=req.risk_per_trade_pct,
             max_position_pct=req.max_position_pct,
         )
