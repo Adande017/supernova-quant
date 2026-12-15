@@ -1,29 +1,29 @@
 {
   "project": "Supernova Quant",
   "version": "1.0.0",
-  "trainedAt": "2026-12-14T18:56:40.198159+00:00",
+  "trainedAt": "2026-12-15T04:41:32.630645+00:00",
   "symbol": "BTCUSDT",
-  "interval": "1m",
+  "interval": "15m",
   "source": "Binance",
-  "samples": 425,
-  "positiveRatePct": 39.53,
+  "samples": 424,
+  "positiveRatePct": 31.6,
   "params": {
-    "ptMult": 2.0,
-    "slMult": 1.4,
-    "horizon": 15,
+    "ptMult": 2.2,
+    "slMult": 1.5,
+    "horizon": 16,
     "l2Reg": 1.5,
-    "embargoBars": 19,
+    "embargoBars": 20,
     "probThreshold": 0.54
   },
   "validation": {
     "method": "Purged & Embargoed Walk-Forward CV (AFML Ch. 7)",
-    "oosSamples": 340,
-    "oosSignalsTaken": 159,
-    "oosAccuracyPct": 50.0,
-    "oosPrecisionPct": 38.36,
-    "oosAuc": 0.496,
-    "oosCumReturnPct": -40.62,
-    "permutationPValue": 0.6517,
+    "oosSamples": 336,
+    "oosSignalsTaken": 132,
+    "oosAccuracyPct": 67.56,
+    "oosPrecisionPct": 55.3,
+    "oosAuc": 0.611,
+    "oosCumReturnPct": -9.16,
+    "permutationPValue": 0.005,
     "statisticallySignificant": false
   },
   "featureNames": [
@@ -39,92 +39,92 @@
     "trend_dist_atr"
   ],
   "scalerMean": [
-    -0.081605,
-    -0.138943,
-    -0.145116,
-    -0.022722,
-    -0.011543,
-    -0.005072,
-    -0.016456,
-    -0.040048,
-    0.001781,
-    -0.064814
+    -0.158688,
+    -0.194711,
+    -0.249713,
+    -0.029439,
+    -0.064613,
+    -0.006605,
+    -0.01018,
+    -0.05489,
+    -0.00316,
+    -0.070479
   ],
   "scalerStd": [
-    0.628044,
-    0.541645,
-    0.472961,
-    0.202735,
-    0.418167,
-    0.255304,
-    0.277674,
-    0.301307,
-    0.346195,
-    0.35632
+    0.695825,
+    0.746665,
+    0.745745,
+    0.221639,
+    0.43414,
+    0.254089,
+    0.241213,
+    0.343227,
+    0.355535,
+    0.366713
   ],
   "weights": [
-    0.075335,
-    0.151809,
-    -0.284161,
-    -0.204723,
-    -0.242058,
-    0.130457,
-    0.106028,
-    -0.041514,
-    -0.20478,
-    -0.040493
+    0.199995,
+    1.221093,
+    -0.114308,
+    -0.418591,
+    -0.655748,
+    0.150934,
+    0.270007,
+    -0.363475,
+    0.237523,
+    -0.160092
   ],
-  "bias": -0.016112,
+  "bias": -0.157935,
   "featureImportance": [
     {
-      "feature": "ewmac_slow_32_128",
-      "weight": -0.2842,
-      "absWeight": 0.2842
+      "feature": "ewmac_med_16_64",
+      "weight": 1.2211,
+      "absWeight": 1.2211
     },
     {
       "feature": "bollinger_z_20",
-      "weight": -0.2421,
-      "absWeight": 0.2421
-    },
-    {
-      "feature": "volume_z_20",
-      "weight": -0.2048,
-      "absWeight": 0.2048
+      "weight": -0.6557,
+      "absWeight": 0.6557
     },
     {
       "feature": "rsi_14_norm",
-      "weight": -0.2047,
-      "absWeight": 0.2047
-    },
-    {
-      "feature": "ewmac_med_16_64",
-      "weight": 0.1518,
-      "absWeight": 0.1518
-    },
-    {
-      "feature": "ret_1_vol_norm",
-      "weight": 0.1305,
-      "absWeight": 0.1305
-    },
-    {
-      "feature": "ret_5_vol_norm",
-      "weight": 0.106,
-      "absWeight": 0.106
-    },
-    {
-      "feature": "ewmac_fast_8_32",
-      "weight": 0.0753,
-      "absWeight": 0.0753
+      "weight": -0.4186,
+      "absWeight": 0.4186
     },
     {
       "feature": "vol_regime_ratio",
-      "weight": -0.0415,
-      "absWeight": 0.0415
+      "weight": -0.3635,
+      "absWeight": 0.3635
+    },
+    {
+      "feature": "ret_5_vol_norm",
+      "weight": 0.27,
+      "absWeight": 0.27
+    },
+    {
+      "feature": "volume_z_20",
+      "weight": 0.2375,
+      "absWeight": 0.2375
+    },
+    {
+      "feature": "ewmac_fast_8_32",
+      "weight": 0.2,
+      "absWeight": 0.2
     },
     {
       "feature": "trend_dist_atr",
-      "weight": -0.0405,
-      "absWeight": 0.0405
+      "weight": -0.1601,
+      "absWeight": 0.1601
+    },
+    {
+      "feature": "ret_1_vol_norm",
+      "weight": 0.1509,
+      "absWeight": 0.1509
+    },
+    {
+      "feature": "ewmac_slow_32_128",
+      "weight": -0.1143,
+      "absWeight": 0.1143
     }
   ],
   "references": [
