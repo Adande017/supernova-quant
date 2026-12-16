@@ -173,7 +173,7 @@ function drawPriceChart() {
   const ctx = canvas.getContext("2d");
   ctx.scale(dpr, dpr);
 
-  ctx.fillStyle = "#0a0f18";
+  ctx.fillStyle = "#131518";
   ctx.fillRect(0, 0, W, H);
 
   const data = state.candles;
@@ -202,10 +202,10 @@ function drawPriceChart() {
   const yPrice = (p) => padT + ((maxP - p) / (maxP - minP)) * priceH;
 
   // Price grid lines
-  ctx.strokeStyle = "rgba(34, 48, 71, 0.55)";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
   ctx.lineWidth = 1;
-  ctx.font = "11px Inter, Segoe UI, sans-serif";
-  ctx.fillStyle = "#8b9bb4";
+  ctx.font = '11px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.fillStyle = "#7f8590";
   for (let g = 0; g <= 4; g++) {
     const frac = g / 4;
     const y = padT + frac * priceH;
@@ -222,7 +222,7 @@ function drawPriceChart() {
   data.forEach((c, i) => {
     const x = xAt(i);
     const up = c.close >= c.open;
-    const color = up ? "#10b981" : "#ef4444";
+    const color = up ? "#2ebd85" : "#e05260";
 
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
@@ -241,27 +241,27 @@ function drawPriceChart() {
     // Buy / Short / Sell markers
     if (c.buySignal) {
       const yMark = yPrice(c.low) + 10;
-      ctx.fillStyle = "#10b981";
+      ctx.fillStyle = "#2ebd85";
       ctx.beginPath();
       ctx.moveTo(x, yMark - 6);
-      ctx.lineTo(x - 5, yMark + 3);
-      ctx.lineTo(x + 5, yMark + 3);
+      ctx.lineTo(x - 4.5, yMark + 3);
+      ctx.lineTo(x + 4.5, yMark + 3);
       ctx.closePath();
       ctx.fill();
     } else if (c.shortSignal || c.sellSignal) {
       const yMark = yPrice(c.high) - 10;
-      ctx.fillStyle = c.shortSignal ? "#f43f5e" : "#ef4444";
+      ctx.fillStyle = "#e05260";
       ctx.beginPath();
       ctx.moveTo(x, yMark + 6);
-      ctx.lineTo(x - 5, yMark - 3);
-      ctx.lineTo(x + 5, yMark - 3);
+      ctx.lineTo(x - 4.5, yMark - 3);
+      ctx.lineTo(x + 4.5, yMark - 3);
       ctx.closePath();
       ctx.fill();
     }
   });
 
-  // EMA overlays
-  const drawLine = (key, color, width = 1.5) => {
+  // EMA overlays (quiet monochrome-slate hierarchy instead of rainbow)
+  const drawLine = (key, color, width = 1.3) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     ctx.beginPath();
@@ -273,15 +273,15 @@ function drawPriceChart() {
     });
     ctx.stroke();
   };
-  drawLine("emaTrend", "#a855f7", 1.4);
-  drawLine("emaSlow", "#38bdf8", 1.5);
-  drawLine("emaFast", "#f59e0b", 1.6);
+  drawLine("emaTrend", "#555d6b", 1.25);
+  drawLine("emaSlow", "#8e98a8", 1.3);
+  drawLine("emaFast", "#e4e7ed", 1.4);
 
   // RSI Sub-Panel
   const rsiTop = padT + priceH + gap;
   const yRsi = (r) => rsiTop + ((100 - Math.max(0, Math.min(100, r))) / 100) * rsiH;
 
-  ctx.strokeStyle = "rgba(34, 48, 71, 0.85)";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
   ctx.beginPath();
   ctx.moveTo(padL, rsiTop);
   ctx.lineTo(W - padR, rsiTop);
@@ -289,22 +289,22 @@ function drawPriceChart() {
 
   [70, 50, 30].forEach((lvl) => {
     const y = yRsi(lvl);
-    ctx.strokeStyle = lvl === 50 ? "rgba(139,155,180,0.22)" : "rgba(245,158,11,0.28)";
-    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = lvl === 50 ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.12)";
+    ctx.setLineDash([3, 4]);
     ctx.beginPath();
     ctx.moveTo(padL, y);
     ctx.lineTo(W - padR, y);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#8b9bb4";
+    ctx.fillStyle = "#7f8590";
     ctx.fillText(String(lvl), W - padR + 6, y + 3);
   });
 
-  ctx.fillStyle = "#8b9bb4";
+  ctx.fillStyle = "#7f8590";
   ctx.fillText("RSI(14)", padL + 4, rsiTop + 12);
 
-  ctx.strokeStyle = "#38bdf8";
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "#b4b9c2";
+  ctx.lineWidth = 1.35;
   ctx.beginPath();
   data.forEach((c, i) => {
     const x = xAt(i);
@@ -317,7 +317,7 @@ function drawPriceChart() {
   // Hover Crosshair
   if (state.hoverIdx >= 0 && state.hoverIdx < data.length) {
     const x = xAt(state.hoverIdx);
-    ctx.strokeStyle = "rgba(230, 237, 247, 0.35)";
+    ctx.strokeStyle = "rgba(236, 238, 242, 0.25)";
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(x, padT);
@@ -627,7 +627,7 @@ function drawEquityChart(curve, initialCap) {
   const ctx = canvas.getContext("2d");
   ctx.scale(dpr, dpr);
 
-  ctx.fillStyle = "#0a0f18";
+  ctx.fillStyle = "#131518";
   ctx.fillRect(0, 0, W, H);
 
   const padL = 12, padR = 72, padT = 14, padB = 18;
@@ -648,7 +648,7 @@ function drawEquityChart(curve, initialCap) {
 
   // Baseline
   const yBase = yAt(initialCap);
-  ctx.strokeStyle = "rgba(139,155,180,0.35)";
+  ctx.strokeStyle = "rgba(255,255,255,0.14)";
   ctx.setLineDash([4, 4]);
   ctx.beginPath();
   ctx.moveTo(padL, yBase);
@@ -657,7 +657,7 @@ function drawEquityChart(curve, initialCap) {
   ctx.setLineDash([]);
 
   const finalEq = curve[curve.length - 1].equity;
-  const lineCol = finalEq >= initialCap ? "#10b981" : "#ef4444";
+  const lineCol = finalEq >= initialCap ? "#2ebd85" : "#e05260";
 
   // Area fill
   ctx.beginPath();
@@ -669,12 +669,12 @@ function drawEquityChart(curve, initialCap) {
   ctx.lineTo(xAt(curve.length - 1), H - padB);
   ctx.lineTo(xAt(0), H - padB);
   ctx.closePath();
-  ctx.fillStyle = finalEq >= initialCap ? "rgba(16,185,129,0.12)" : "rgba(239,68,68,0.12)";
+  ctx.fillStyle = finalEq >= initialCap ? "rgba(46,189,133,0.09)" : "rgba(224,82,96,0.09)";
   ctx.fill();
 
   // Equity Line
   ctx.strokeStyle = lineCol;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.75;
   ctx.beginPath();
   curve.forEach((pt, i) => {
     const x = xAt(i), y = yAt(pt.equity);
@@ -683,8 +683,8 @@ function drawEquityChart(curve, initialCap) {
   });
   ctx.stroke();
 
-  ctx.fillStyle = "#8b9bb4";
-  ctx.font = "11px Inter, Segoe UI, sans-serif";
+  ctx.fillStyle = "#7f8590";
+  ctx.font = '11px "IBM Plex Mono", ui-monospace, monospace';
   ctx.fillText(fmtUsd(maxE, 0), W - padR + 6, padT + 10);
   ctx.fillText(fmtUsd(initialCap, 0), W - padR + 6, yBase + 4);
   ctx.fillText(fmtUsd(minE, 0), W - padR + 6, H - padB);
@@ -898,7 +898,7 @@ function renderMlPanel() {
   featEl.innerHTML = feats
     .map((f) => {
       const pct = Math.min(100, (f.absWeight / maxAbs) * 100);
-      const col = f.weight >= 0 ? "#10b981" : "#ef4444";
+      const col = f.weight >= 0 ? "#2ebd85" : "#e05260";
       return `
         <div class="feat-row">
           <span>${f.feature}</span>
@@ -924,10 +924,7 @@ function renderIntel(intel) {
   if (!intel) return;
   const badge = $("intelBadge");
   if (badge) {
-    badge.className = "badge";
-    if (intel.regime === "BULLISH") badge.classList.add("badge-buy");
-    else if (intel.regime === "BEARISH" || intel.regime === "SHORT_SQUEEZE_RISK") badge.classList.add("badge-sell");
-    else badge.classList.add("badge-hold");
+    badge.className = "badge badge-hold";
     const fng = intel.fearGreed ? intel.fearGreed.value : 50;
     badge.textContent = `INTEL: ${intel.regime} (${intel.compositeScore >= 0 ? "+" : ""}${intel.compositeScore}) · F&G ${fng}`;
   }
