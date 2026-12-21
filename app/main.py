@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .fortran_predictor import ask_supernova_ai, fortran_predict
 from .market_data import SUPPORTED_INTERVALS, SUPPORTED_SYMBOLS, fetch_ohlcv, fetch_tickers
 from .market_intel import get_market_intel
 from .ml_trainer import (
@@ -237,6 +238,81 @@ async def api_ml_train(req: TrainRequest) -> dict:
         return {"ok": True, "model": artifact}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class FortranPredictRequest(BaseModel):
+    symbol: str = "BTCUSDT"
+    interval: str = "15m"
+    limit: int = Field(default=60, ge=10, le=500)
+    horizon: int = Field(default=5, ge=1, le=30)
+    alpha: float = Field(default=0.45, ge=0.05, le=0.95)
+    stake_usdt: float = Field(default=1000.0, ge=10.0, le=1_000_000.0)
+    ask_ai: bool = False
+
+
+@app.post("/api/fortran/predict")
+async def api_fortran_predict(req: FortranPredictRequest) -> dict:
+    try:
+        df, source = await fetch_ohlcv(req.symbol.upper(), req.interval, limit=req.limit)
+        closes = [float(x) for x in df["close"].tolist()]
+        highs = [float(x) for x in df["high"].tolist()]
+        lows = [float(x) for x in df["low"].tolist()]
+        result = fortran_predict(
+            closes,
+            horizon=req.horizon,
+            alpha=req.alpha,
+            highs=highs,
+            lows=lows,
+            stake_usdt=req.stake_usdt,
+        )
+        result["symbol"] = req.symbol.upper()
+        result["interval"] = req.interval
+        result["source"] = source
+        if req.ask_ai:
+            try:
+                result["aiAnalysis"] = ask_supernova_ai(result["formattedReport"], req.symbol.upper(), req.interval)
+            except Exception as ai_exc:
+                result["aiAnalysis"] = f"Supernova AI unavailable: {ai_exc}"
+        return result
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/fortran/scan-all")
+async def api_fortran_scan_all(req: FortranPredictRequest) -> dict:
+    results: list[dict[str, Any]] = []
+    for sym in SUPPORTED_SYMBOLS:
+        try:
+            df, source = await fetch_ohlcv(sym, req.interval, limit=req.limit)
+            closes = [float(x) for x in df["close"].tolist()]
+            highs = [float(x) for x in df["high"].tolist()]
+            lows = [float(x) for x in df["low"].tolist()]
+            r = fortran_predict(
+                closes,
+                horizon=req.horizon,
+                alpha=req.alpha,
+                highs=highs,
+                lows=lows,
+                stake_usdt=req.stake_usdt,
+            )
+            best_ev = max(r["long"]["expectedProfitUsdt"], r["short"]["expectedProfitUsdt"])
+            results.append({
+                "symbol": sym,
+                "source": source,
+                "lastValue": r["lastValue"],
+                "winner": r["winner"],
+                "r2": r["r2"],
+                "pctChange": r["pctChange"],
+                "longEvUsdt": r["long"]["expectedProfitUsdt"],
+                "shortEvUsdt": r["short"]["expectedProfitUsdt"],
+                "longWinPct": r["long"]["winProbPct"],
+                "shortWinPct": r["short"]["winProbPct"],
+                "bestEvUsdt": best_ev,
+            })
+        except Exception:
+            pass
+    results.sort(key=lambda x: x["bestEvUsdt"], reverse=True)
+    return {"ok": True, "interval": req.interval, "stakeUsdt": req.stake_usdt, "markets": results}
 
 
 @app.get("/api/references")

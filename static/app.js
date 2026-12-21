@@ -971,9 +971,80 @@ function renderIntel(intel) {
   }
 }
 
+async function runFortranPredictor(askAi) {
+  const statusEl = $("f90Status");
+  const reportEl = $("f90Report");
+  const aiEl = $("f90AiOut");
+  if (!reportEl) return;
+  statusEl.textContent = askAi ? "Running Long/Short Calibration + Supernova AI..." : "Running Long/Short Calibration...";
+  reportEl.textContent = "Computing OLS + Holt + ATR profit calibration on live candles...";
+  if (askAi) aiEl.textContent = "Querying Supernova AI (127.0.0.1:8091)...";
+  try {
+    const res = await fetch("/api/fortran/predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        symbol: state.symbol || "BTCUSDT",
+        interval: state.interval || "15m",
+        limit: 60,
+        horizon: Number($("f90Horizon")?.value || 5),
+        alpha: Number($("f90Alpha")?.value || 0.45),
+        stake_usdt: Number($("f90Stake")?.value || 1000),
+        ask_ai: Boolean(askAi),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Prediction failed");
+    reportEl.textContent = data.formattedReport || JSON.stringify(data, null, 2);
+    statusEl.textContent = `${data.symbol} (${data.interval}) · WINNER: ${data.winner} · Long EV: $${data.long?.expectedProfitUsdt} | Short EV: $${data.short?.expectedProfitUsdt}`;
+    if (askAi && data.aiAnalysis) aiEl.textContent = data.aiAnalysis;
+  } catch (err) {
+    reportEl.textContent = "Error: " + err.message;
+    statusEl.textContent = "Failed";
+  }
+}
+
+async function scanAllFortranMarkets() {
+  const statusEl = $("f90Status");
+  const reportEl = $("f90Report");
+  if (!reportEl) return;
+  statusEl.textContent = "Scanning all 6 markets (Long vs Short EV)...";
+  reportEl.textContent = "Running Fortran 90 Long/Short Profit Calibrator across BTC, ETH, SOL, BNB, XRP, DOGE...";
+  try {
+    const res = await fetch("/api/fortran/scan-all", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        interval: state.interval || "15m",
+        limit: 60,
+        horizon: Number($("f90Horizon")?.value || 5),
+        alpha: Number($("f90Alpha")?.value || 0.45),
+        stake_usdt: Number($("f90Stake")?.value || 1000),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Scan failed");
+    const lines = [`=== ALL-MARKET FORTRAN 90 RANKING (${data.interval}, Stake: $${data.stakeUsdt}) ===`];
+    for (const m of (data.markets || [])) {
+      lines.push(
+        `${m.symbol.padEnd(9)} | WINNER: ${m.winner.padEnd(14)} | Long EV: ${m.longEvUsdt >= 0 ? "+" : ""}${m.longEvUsdt.toFixed(2)} (${m.longWinPct}%) | Short EV: ${m.shortEvUsdt >= 0 ? "+" : ""}${m.shortEvUsdt.toFixed(2)} (${m.shortWinPct}%) | R²=${m.r2}`
+      );
+    }
+    reportEl.textContent = lines.join("\n");
+    const top = data.markets?.[0];
+    statusEl.textContent = top ? `Top Market: ${top.symbol} -> ${top.winner} (EV $${top.bestEvUsdt.toFixed(2)})` : "Scan complete";
+  } catch (err) {
+    reportEl.textContent = "Error: " + err.message;
+    statusEl.textContent = "Scan failed";
+  }
+}
+
 /* ---------- Boot ---------- */
 async function boot() {
   bindEvents();
+  $("btnF90Predict")?.addEventListener("click", () => runFortranPredictor(false));
+  $("btnF90Scan")?.addEventListener("click", scanAllFortranMarkets);
+  $("btnF90Ai")?.addEventListener("click", () => runFortranPredictor(true));
   await Promise.all([loadTickers(), loadCandles(), loadPaperState(), loadMlStatus(), loadIntel(false)]);
   setInterval(() => {
     loadTickers();

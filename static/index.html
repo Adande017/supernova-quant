@@ -186,6 +186,7 @@
       <button class="tab active" data-tab="positions">Open Positions (<span id="tabPosCount">0</span>)</button>
       <button class="tab" data-tab="intel">News &amp; Macro Intel</button>
       <button class="tab" data-tab="ml">ML Trainer &amp; Research</button>
+      <button class="tab" data-tab="fortran">Fortran AI Predictor</button>
       <button class="tab" data-tab="backtest">Historical Backtester</button>
       <button class="tab" data-tab="trades">Permanent Trade History (<span id="tabTradeCount">0</span>)</button>
       <button class="tab" data-tab="logs">Permanent Activity Log (<span id="tabLogCount">0</span>)</button>
@@ -330,6 +331,35 @@
             <tr><td colspan="8" class="empty-cell">No closed paper trades yet.</td></tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- Tab 1C: Fortran 90 + Supernova AI Prediction Analyzer -->
+    <div id="tab-fortran" class="tab-content">
+      <div class="backtest-bar">
+        <label>Steps
+          <input id="f90Horizon" type="number" min="1" max="30" value="5" class="input-num" style="width:70px" />
+        </label>
+        <label>Alpha
+          <input id="f90Alpha" type="number" step="0.05" min="0.05" max="0.95" value="0.45" class="input-num" style="width:76px" />
+        </label>
+        <label>Stake ($)
+          <input id="f90Stake" type="number" min="10" step="100" value="1000" class="input-num" style="width:84px" />
+        </label>
+        <button id="btnF90Predict" class="btn btn-primary">Long vs Short Predict</button>
+        <button id="btnF90Scan" class="btn btn-secondary">Scan All 6 Markets</button>
+        <button id="btnF90Ai" class="btn btn-secondary">Ask Supernova AI</button>
+        <span id="f90Status" class="muted">Fortran 90 (OLS + Holt + ATR Profit Calibration) on live market data.</span>
+      </div>
+      <div class="ml-two-col">
+        <div class="ml-subpanel">
+          <h3>Fortran 90 Forecast Output</h3>
+          <pre id="f90Report" style="white-space:pre-wrap;font-size:12px;line-height:1.5;margin:0;">Click "Run Fortran Prediction" to forecast the active trading pair.</pre>
+        </div>
+        <div class="ml-subpanel">
+          <h3>Supernova AI Commentary (port 8091)</h3>
+          <div id="f90AiOut" style="white-space:pre-wrap;font-size:12.5px;line-height:1.55;">Click "Run + Ask Supernova AI" for live AI analysis of the Fortran forecast.</div>
+        </div>
       </div>
     </div>
 

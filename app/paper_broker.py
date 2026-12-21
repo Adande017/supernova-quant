@@ -13,6 +13,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .fortran_predictor import fortran_predict
 from .market_data import SUPPORTED_SYMBOLS, fetch_ohlcv
 from .market_intel import get_market_intel
 from .ml_trainer import load_supernova_model, predict_latest_meta_signal, train_supernova_model
@@ -458,10 +459,16 @@ class PaperTradingEngine:
                     continue
                 signal = evaluate_latest_signal(df, cfg)
                 meta = predict_latest_meta_signal(df)
+                f90 = fortran_predict(
+                    [float(x) for x in df["close"].tail(60).tolist()],
+                    horizon=5,
+                    highs=[float(x) for x in df["high"].tail(60).tolist()],
+                    lows=[float(x) for x in df["low"].tail(60).tolist()],
+                )
                 price = float(signal["price"])
                 atr = float(signal["atr"])
                 mark_prices[sym] = price
-                evaluated.append((sym, signal, meta, source))
+                evaluated.append((sym, signal, {**meta, "f90": f90}, source))
 
                 if sym == primary_symbol:
                     self.state["lastSignal"] = {**signal, "meta": meta}
@@ -499,16 +506,16 @@ class PaperTradingEngine:
                         low_p = float(pos.get("lowestPrice", entry_p))
                         if price < low_p:
                             pos["lowestPrice"] = round(price, 6)
-                            if cfg.trailing_stop and (entry_p - price) >= 1.2 * atr:
-                                trailed = min(entry_p * 0.9975, price + cfg.atr_sl_mult * atr)
+                            if cfg.trailing_stop and (entry_p - price) >= 0.9 * atr:
+                                trailed = min(entry_p * 0.996, price + 1.5 * atr)
                                 if trailed < float(pos["stopLoss"]):
                                     pos["stopLoss"] = round(trailed, 6)
                     else:
                         high_p = float(pos.get("highestPrice", entry_p))
                         if price > high_p:
                             pos["highestPrice"] = round(price, 6)
-                            if cfg.trailing_stop and (price - entry_p) >= 1.2 * atr:
-                                trailed = max(entry_p * 1.0025, price - cfg.atr_sl_mult * atr)
+                            if cfg.trailing_stop and (price - entry_p) >= 0.9 * atr:
+                                trailed = max(entry_p * 1.004, price - 1.5 * atr)
                                 if trailed > float(pos["stopLoss"]):
                                     pos["stopLoss"] = round(trailed, 6)
 
@@ -526,24 +533,29 @@ class PaperTradingEngine:
 
                 if pos:
                     side = pos.get("side", "LONG")
+                    entry_p = float(pos["entryPrice"])
                     if side == "SHORT":
                         if price >= float(pos["stopLoss"]):
                             self._close_position(sym, price, "Short ATR Stop-Loss Hit")
                         elif price <= float(pos["takeProfit"]):
                             self._close_position(sym, price, "Short ATR Take-Profit Hit")
-                        elif self.state["botRunning"] and signal["action"] in ("BUY", "COVER"):
-                            self._close_position(sym, price, "Short Cover Signal")
+                        elif self.state["botRunning"] and price < entry_p * 0.997 and signal["action"] in ("BUY", "COVER"):
+                            self._close_position(sym, price, "Short Cover Profit Lock")
                     else:
                         if price <= float(pos["stopLoss"]):
                             self._close_position(sym, price, "ATR Stop-Loss Hit")
                         elif price >= float(pos["takeProfit"]):
                             self._close_position(sym, price, "ATR Take-Profit Hit")
-                        elif self.state["botRunning"] and signal["action"] in ("SELL", "SHORT"):
-                            self._close_position(sym, price, "Momentum Exit Signal")
+                        elif self.state["botRunning"] and price > entry_p * 1.003 and signal["action"] in ("SELL", "SHORT"):
+                            self._close_position(sym, price, "Momentum Profit Lock")
                 elif self.state["botRunning"] and not halted and len(self.state["positions"]) < max_open:
                     if float(cooldowns.get(sym, 0)) > now_ts:
                         continue
                     if signal["action"] == "BUY":
+                        f90 = meta.get("f90", {})
+                        if f90 and f90.get("long", {}).get("winProbPct", 0) < 55.0:
+                            self._log("INFO", f"Fortran EV gate skipped LONG on {sym} (WinProb {f90.get('long', {}).get('winProbPct')}% < 55%).")
+                            continue
                         if not intel.get("allowLong", True):
                             self._log("INFO", f"News/Macro Intel blocked LONG on {sym}: {intel.get('guardrailNote')}")
                             continue
@@ -559,6 +571,10 @@ class PaperTradingEngine:
                             except ValueError as exc:
                                 self._log("INFO", f"Skipped LONG on {sym}: {exc}")
                     elif cfg.allow_short and signal["action"] == "SHORT":
+                        f90 = meta.get("f90", {})
+                        if f90 and f90.get("short", {}).get("winProbPct", 0) < 55.0:
+                            self._log("INFO", f"Fortran EV gate skipped SHORT on {sym} (WinProb {f90.get('short', {}).get('winProbPct')}% < 55%).")
+                            continue
                         if not intel.get("allowShort", True):
                             self._log("INFO", f"News/Macro Intel blocked SHORT on {sym}: {intel.get('guardrailNote')}")
                             continue
