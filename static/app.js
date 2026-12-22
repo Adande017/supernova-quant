@@ -1004,14 +1004,14 @@ async function runFortranPredictor(askAi) {
   }
 }
 
-async function scanAllFortranMarkets() {
+async function scanAllFortranMarkets(endpoint = "/api/fortran/scan-all", title = "ALL-MARKET FORTRAN 90 RANKING") {
   const statusEl = $("f90Status");
   const reportEl = $("f90Report");
   if (!reportEl) return;
-  statusEl.textContent = "Scanning all 6 markets (Long vs Short EV)...";
-  reportEl.textContent = "Running Fortran 90 Long/Short Profit Calibrator across BTC, ETH, SOL, BNB, XRP, DOGE...";
+  statusEl.textContent = "Scanning markets (Long vs Short EV)...";
+  reportEl.textContent = "Running Fortran 90 + 10,000-Sim Monte Carlo across pairs...";
   try {
-    const res = await fetch("/api/fortran/scan-all", {
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1024,10 +1024,10 @@ async function scanAllFortranMarkets() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Scan failed");
-    const lines = [`=== ALL-MARKET FORTRAN 90 RANKING (${data.interval}, Stake: $${data.stakeUsdt}) ===`];
+    const lines = [`=== ${title} (${data.interval}, Stake: $${data.stakeUsdt}) ===`];
     for (const m of (data.markets || [])) {
       lines.push(
-        `${m.symbol.padEnd(9)} | WINNER: ${m.winner.padEnd(14)} | Long EV: ${m.longEvUsdt >= 0 ? "+" : ""}${m.longEvUsdt.toFixed(2)} (${m.longWinPct}%) | Short EV: ${m.shortEvUsdt >= 0 ? "+" : ""}${m.shortEvUsdt.toFixed(2)} (${m.shortWinPct}%) | R²=${m.r2}`
+        `${m.symbol.padEnd(10)} | WINNER: ${m.winner.padEnd(14)} | Long EV: ${m.longEvUsdt >= 0 ? "+" : ""}${m.longEvUsdt.toFixed(2)} (${m.longWinPct}%) | Short EV: ${m.shortEvUsdt >= 0 ? "+" : ""}${m.shortEvUsdt.toFixed(2)} (${m.shortWinPct}%) | R²=${m.r2}`
       );
     }
     reportEl.textContent = lines.join("\n");
@@ -1043,7 +1043,8 @@ async function scanAllFortranMarkets() {
 async function boot() {
   bindEvents();
   $("btnF90Predict")?.addEventListener("click", () => runFortranPredictor(false));
-  $("btnF90Scan")?.addEventListener("click", scanAllFortranMarkets);
+  $("btnF90Scan")?.addEventListener("click", () => scanAllFortranMarkets("/api/fortran/scan-all", "CRYPTO FORTRAN 90 RANKING"));
+  $("btnF90Forex")?.addEventListener("click", () => scanAllFortranMarkets("/api/fortran/scan-forex", "FOREX & GOLD FORTRAN 90 RANKING"));
   $("btnF90Ai")?.addEventListener("click", () => runFortranPredictor(true));
   await Promise.all([loadTickers(), loadCandles(), loadPaperState(), loadMlStatus(), loadIntel(false)]);
   setInterval(() => {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .fortran_predictor import ask_supernova_ai, fortran_predict
-from .market_data import SUPPORTED_INTERVALS, SUPPORTED_SYMBOLS, fetch_ohlcv, fetch_tickers
+from .market_data import FOREX_SYMBOLS, SUPPORTED_INTERVALS, SUPPORTED_SYMBOLS, fetch_ohlcv, fetch_tickers
 from .market_intel import get_market_intel
 from .ml_trainer import (
     RESEARCH_CITATIONS,
@@ -24,13 +25,27 @@ from .strategy import StrategyConfig, compute_indicators, evaluate_latest_signal
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
+engine = PaperTradingEngine()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if not engine.state.get("killSwitchTriggered"):
+        try:
+            await engine.start_bot()
+        except Exception:
+            pass
+    yield
+    if engine._task and not engine._task.done():
+        engine._task.cancel()
+
+
 app = FastAPI(
     title="Supernova Quant",
     description="Systematic Crypto Paper Trading Bot, Historical Backtester & AFML/Carver ML Engine",
     version="1.1.0",
+    lifespan=lifespan,
 )
-
-engine = PaperTradingEngine()
 
 
 class BacktestRequest(BaseModel):
@@ -294,6 +309,44 @@ async def api_fortran_scan_all(req: FortranPredictRequest) -> dict:
                 highs=highs,
                 lows=lows,
                 stake_usdt=req.stake_usdt,
+            )
+            best_ev = max(r["long"]["expectedProfitUsdt"], r["short"]["expectedProfitUsdt"])
+            results.append({
+                "symbol": sym,
+                "source": source,
+                "lastValue": r["lastValue"],
+                "winner": r["winner"],
+                "r2": r["r2"],
+                "pctChange": r["pctChange"],
+                "longEvUsdt": r["long"]["expectedProfitUsdt"],
+                "shortEvUsdt": r["short"]["expectedProfitUsdt"],
+                "longWinPct": r["long"]["winProbPct"],
+                "shortWinPct": r["short"]["winProbPct"],
+                "bestEvUsdt": best_ev,
+            })
+        except Exception:
+            pass
+    results.sort(key=lambda x: x["bestEvUsdt"], reverse=True)
+    return {"ok": True, "interval": req.interval, "stakeUsdt": req.stake_usdt, "markets": results}
+
+
+@app.post("/api/fortran/scan-forex")
+async def api_fortran_scan_forex(req: FortranPredictRequest) -> dict:
+    results: list[dict[str, Any]] = []
+    for sym in FOREX_SYMBOLS:
+        try:
+            df, source = await fetch_ohlcv(sym, req.interval, limit=req.limit)
+            closes = [float(x) for x in df["close"].tolist()]
+            highs = [float(x) for x in df["high"].tolist()]
+            lows = [float(x) for x in df["low"].tolist()]
+            r = fortran_predict(
+                closes,
+                horizon=req.horizon,
+                alpha=req.alpha,
+                highs=highs,
+                lows=lows,
+                stake_usdt=req.stake_usdt,
+                round_trip_cost_pct=0.04,
             )
             best_ev = max(r["long"]["expectedProfitUsdt"], r["short"]["expectedProfitUsdt"])
             results.append({

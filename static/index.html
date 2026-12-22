@@ -82,12 +82,24 @@
       <div class="panel-header">
         <div class="chart-controls">
           <select id="selectSymbol" class="input-select" aria-label="Trading Pair">
-            <option value="BTCUSDT">BTC / USDT</option>
-            <option value="ETHUSDT">ETH / USDT</option>
-            <option value="SOLUSDT">SOL / USDT</option>
-            <option value="BNBUSDT">BNB / USDT</option>
-            <option value="XRPUSDT">XRP / USDT</option>
-            <option value="DOGEUSDT">DOGE / USDT</option>
+            <optgroup label="Crypto">
+              <option value="BTCUSDT">BTC / USDT</option>
+              <option value="ETHUSDT">ETH / USDT</option>
+              <option value="SOLUSDT">SOL / USDT</option>
+              <option value="BNBUSDT">BNB / USDT</option>
+              <option value="XRPUSDT">XRP / USDT</option>
+              <option value="DOGEUSDT">DOGE / USDT</option>
+            </optgroup>
+            <optgroup label="Forex &amp; Gold">
+              <option value="EURUSD=X">EUR / USD</option>
+              <option value="GBPUSD=X">GBP / USD</option>
+              <option value="USDJPY=X">USD / JPY</option>
+              <option value="AUDUSD=X">AUD / USD</option>
+              <option value="USDCAD=X">USD / CAD</option>
+              <option value="USDCHF=X">USD / CHF</option>
+              <option value="USDNPR=X">USD / NPR</option>
+              <option value="GC=F">GOLD (XAU)</option>
+            </optgroup>
           </select>
           <div class="interval-group" id="intervalGroup">
             <button data-interval="1m" class="pill">1m</button>
@@ -347,7 +359,8 @@
           <input id="f90Stake" type="number" min="10" step="100" value="1000" class="input-num" style="width:84px" />
         </label>
         <button id="btnF90Predict" class="btn btn-primary">Long vs Short Predict</button>
-        <button id="btnF90Scan" class="btn btn-secondary">Scan All 6 Markets</button>
+        <button id="btnF90Scan" class="btn btn-secondary">Scan Crypto (6)</button>
+        <button id="btnF90Forex" class="btn btn-secondary">Scan Forex &amp; Gold (8)</button>
         <button id="btnF90Ai" class="btn btn-secondary">Ask Supernova AI</button>
         <span id="f90Status" class="muted">Fortran 90 (OLS + Holt + ATR Profit Calibration) on live market data.</span>
       </div>

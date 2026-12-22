@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .fortran_predictor import fortran_predict
-from .market_data import SUPPORTED_SYMBOLS, fetch_ohlcv
+from .market_data import FOREX_SYMBOLS, SUPPORTED_SYMBOLS, fetch_ohlcv
 from .market_intel import get_market_intel
 from .ml_trainer import load_supernova_model, predict_latest_meta_signal, train_supernova_model
 from .strategy import StrategyConfig, evaluate_latest_signal
@@ -44,7 +44,7 @@ def _default_state() -> dict:
         "maxDailyLossPct": 3.0,
         "killSwitchTriggered": False,
         "killSwitchReason": "",
-        "botRunning": False,
+        "botRunning": True,
         "symbol": "BTCUSDT",
         "interval": "15m",
         "pollSeconds": 15,
@@ -436,7 +436,7 @@ class PaperTradingEngine:
             multi_pair = bool(self.state.get("multiPairScan", True))
             max_open = int(self.state.get("maxOpenPositions", 3))
 
-            symbols_to_scan = list(SUPPORTED_SYMBOLS) if multi_pair else [primary_symbol]
+            symbols_to_scan = (list(SUPPORTED_SYMBOLS) + ["GC=F", "EURUSD=X", "GBPUSD=X", "USDJPY=X", "USDCAD=X"]) if multi_pair else [primary_symbol]
             for open_sym in list(self.state["positions"].keys()):
                 if open_sym not in symbols_to_scan:
                     symbols_to_scan.append(open_sym)
@@ -464,6 +464,7 @@ class PaperTradingEngine:
                     horizon=5,
                     highs=[float(x) for x in df["high"].tail(60).tolist()],
                     lows=[float(x) for x in df["low"].tail(60).tolist()],
+                    round_trip_cost_pct=0.04 if sym in FOREX_SYMBOLS else 0.14,
                 )
                 price = float(signal["price"])
                 atr = float(signal["atr"])
@@ -551,42 +552,71 @@ class PaperTradingEngine:
                 elif self.state["botRunning"] and not halted and len(self.state["positions"]) < max_open:
                     if float(cooldowns.get(sym, 0)) > now_ts:
                         continue
-                    if signal["action"] == "BUY":
-                        f90 = meta.get("f90", {})
+                    f90 = meta.get("f90", {})
+                    is_fx = sym in FOREX_SYMBOLS
+                    rsi_val = float(signal["rsi"])
+                    eff_action = signal["action"]
+                    eff_reason = signal["reason"]
+                    if eff_action == "HOLD" and f90:
+                        is_up = price > float(signal["emaTrend"]) and float(signal["emaFast"]) > float(signal["emaSlow"])
+                        is_dn = price < float(signal["emaTrend"]) and float(signal["emaFast"]) < float(signal["emaSlow"])
+                        mc_pre = f90.get("monteCarlo10k", {})
+                        if is_up and 42.0 <= rsi_val <= 66.0 and f90.get("long", {}).get("winProbPct", 0) >= 55.0:
+                            eff_action = "BUY"
+                            eff_reason = f"Fortran Trend+EV LONG (WinProb {f90['long']['winProbPct']}%, R²={f90.get('r2')})"
+                        elif cfg.allow_short and is_dn and 34.0 <= rsi_val <= 58.0 and f90.get("short", {}).get("winProbPct", 0) >= 55.0:
+                            eff_action = "SHORT"
+                            eff_reason = f"Fortran Trend+EV SHORT (WinProb {f90['short']['winProbPct']}%, R²={f90.get('r2')})"
+                        elif is_fx and f90.get("r2", 0) >= 0.60:
+                            if f90.get("winner") == "LONG" and mc_pre.get("longWinPct", 0) >= 55.0 and mc_pre.get("longEvUsdt", 0) > 0:
+                                eff_action = "BUY"
+                                eff_reason = f"Forex 10K-MC LONG (MC {mc_pre['longWinPct']}%, EV +${mc_pre['longEvUsdt']})"
+                            elif cfg.allow_short and f90.get("winner") == "SHORT" and mc_pre.get("shortWinPct", 0) >= 55.0 and mc_pre.get("shortEvUsdt", 0) > 0:
+                                eff_action = "SHORT"
+                                eff_reason = f"Forex 10K-MC SHORT (MC {mc_pre['shortWinPct']}%, EV +${mc_pre['shortEvUsdt']})"
+
+                    if eff_action == "BUY":
+                        mc = f90.get("monteCarlo10k", {})
                         if f90 and f90.get("long", {}).get("winProbPct", 0) < 55.0:
                             self._log("INFO", f"Fortran EV gate skipped LONG on {sym} (WinProb {f90.get('long', {}).get('winProbPct')}% < 55%).")
                             continue
-                        if not intel.get("allowLong", True):
+                        if mc and (mc.get("longWinPct", 0) < 52.0 or mc.get("longEvUsdt", 0) <= 0):
+                            self._log("INFO", f"10,000-sim MC gate skipped LONG on {sym} (MC Win {mc.get('longWinPct')}%, EV ${mc.get('longEvUsdt')}).")
+                            continue
+                        if not is_fx and not intel.get("allowLong", True):
                             self._log("INFO", f"News/Macro Intel blocked LONG on {sym}: {intel.get('guardrailNote')}")
                             continue
                         htf = await self._htf_bias(sym, cfg)
-                        if htf in ("BEARISH", "BEARISH_OVERSOLD"):
+                        if not is_fx and htf in ("BEARISH", "BEARISH_OVERSOLD"):
                             self._log("INFO", f"1h Macro Trend filter blocked LONG on {sym} (1h={htf}).")
                             continue
-                        if meta.get("modelTrained") and not meta.get("metaApproved"):
+                        if meta.get("modelTrained") and not meta.get("metaApproved") and signal["action"] == "BUY":
                             self._log("INFO", f"AFML Meta-Filter rejected LONG on {sym}: {meta.get('summary')}")
                         else:
                             try:
-                                self._open_long(sym, price, atr, f"{signal['reason']} | 1h={htf} | Intel={intel.get('regime')}")
+                                self._open_long(sym, price, atr, f"{eff_reason} | 1h={htf}")
                             except ValueError as exc:
                                 self._log("INFO", f"Skipped LONG on {sym}: {exc}")
-                    elif cfg.allow_short and signal["action"] == "SHORT":
-                        f90 = meta.get("f90", {})
+                    elif cfg.allow_short and eff_action == "SHORT":
+                        mc = f90.get("monteCarlo10k", {})
                         if f90 and f90.get("short", {}).get("winProbPct", 0) < 55.0:
                             self._log("INFO", f"Fortran EV gate skipped SHORT on {sym} (WinProb {f90.get('short', {}).get('winProbPct')}% < 55%).")
                             continue
-                        if not intel.get("allowShort", True):
+                        if mc and (mc.get("shortWinPct", 0) < 52.0 or mc.get("shortEvUsdt", 0) <= 0):
+                            self._log("INFO", f"10,000-sim MC gate skipped SHORT on {sym} (MC Win {mc.get('shortWinPct')}%, EV ${mc.get('shortEvUsdt')}).")
+                            continue
+                        if not is_fx and not intel.get("allowShort", True):
                             self._log("INFO", f"News/Macro Intel blocked SHORT on {sym}: {intel.get('guardrailNote')}")
                             continue
                         htf = await self._htf_bias(sym, cfg)
-                        if htf in ("BULLISH", "BEARISH_OVERSOLD"):
+                        if not is_fx and htf in ("BULLISH", "BEARISH_OVERSOLD"):
                             self._log("INFO", f"1h Macro Trend filter blocked SHORT on {sym} (1h={htf} — avoiding squeeze/bottom).")
                             continue
-                        if meta.get("modelTrained") and not meta.get("shortMetaApproved"):
+                        if meta.get("modelTrained") and not meta.get("shortMetaApproved") and signal["action"] == "SHORT":
                             self._log("INFO", f"AFML Meta-Filter rejected SHORT on {sym}: {meta.get('summary')}")
                         else:
                             try:
-                                self._open_short(sym, price, atr, f"{signal['reason']} | 1h={htf} | Intel={intel.get('regime')}")
+                                self._open_short(sym, price, atr, f"{eff_reason} | 1h={htf}")
                             except ValueError as exc:
                                 self._log("INFO", f"Skipped SHORT on {sym}: {exc}")
 

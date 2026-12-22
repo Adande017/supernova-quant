@@ -21,8 +21,8 @@ class StrategyConfig:
     rsi_short_max: float = 52.0
     rsi_exit_oversold: float = 24.0
     atr_period: int = 14
-    atr_sl_mult: float = 2.8
-    atr_tp_mult: float = 2.4
+    atr_sl_mult: float = 2.4
+    atr_tp_mult: float = 1.4
     trailing_stop: bool = True
     risk_per_trade_pct: float = 2.0
     max_position_pct: float = 25.0

@@ -14,6 +14,19 @@ SUPPORTED_SYMBOLS = [
     "DOGEUSDT",
 ]
 
+FOREX_SYMBOLS = [
+    "EURUSD=X",
+    "GBPUSD=X",
+    "USDJPY=X",
+    "AUDUSD=X",
+    "USDCAD=X",
+    "USDCHF=X",
+    "USDNPR=X",
+    "GC=F",
+]
+
+ALL_SYMBOLS = SUPPORTED_SYMBOLS + FOREX_SYMBOLS
+
 SUPPORTED_INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"]
 
 BYBIT_INTERVAL_MAP = {
@@ -140,13 +153,57 @@ async def _fetch_kraken(client: httpx.AsyncClient, symbol: str, interval: str, l
     return _to_dataframe(rows, "Kraken")
 
 
+async def _fetch_yahoo_forex(client: httpx.AsyncClient, symbol: str, interval: str, limit: int) -> tuple[pd.DataFrame, str]:
+    yf_interval_map = {
+        "1m": ("1m", "5d"),
+        "5m": ("5m", "5d"),
+        "15m": ("15m", "1mo"),
+        "1h": ("1h", "3mo"),
+        "4h": ("1h", "3mo"),
+        "1d": ("1d", "2y"),
+    }
+    yf_iv, yf_range = yf_interval_map.get(interval, ("1h", "1mo"))
+    res = await client.get(
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
+        params={"range": yf_range, "interval": yf_iv},
+    )
+    res.raise_for_status()
+    result = res.json()["chart"]["result"][0]
+    ts = result.get("timestamp") or []
+    quote = result["indicators"]["quote"][0]
+    rows = []
+    for t, o, h, l, c, v in zip(
+        ts,
+        quote.get("open") or [],
+        quote.get("high") or [],
+        quote.get("low") or [],
+        quote.get("close") or [],
+        quote.get("volume") or [0] * len(ts),
+    ):
+        if o is None or h is None or l is None or c is None:
+            continue
+        rows.append({
+            "timestamp": int(t) * 1000,
+            "open": float(o),
+            "high": float(h),
+            "low": float(l),
+            "close": float(c),
+            "volume": float(v or 0.0),
+        })
+    return _to_dataframe(rows[-limit:], "Yahoo-Forex")
+
+
 async def fetch_ohlcv(symbol: str = "BTCUSDT", interval: str = "15m", limit: int = 240) -> tuple[pd.DataFrame, str]:
     clean_symbol = symbol.upper().strip()
-    if clean_symbol not in SUPPORTED_SYMBOLS:
-        raise ValueError(f"Unsupported symbol '{clean_symbol}'. Choose from {', '.join(SUPPORTED_SYMBOLS)}.")
+    if clean_symbol not in ALL_SYMBOLS:
+        raise ValueError(f"Unsupported symbol '{clean_symbol}'. Choose from {', '.join(ALL_SYMBOLS)}.")
     if interval not in SUPPORTED_INTERVALS:
         raise ValueError(f"Unsupported interval '{interval}'. Choose from {', '.join(SUPPORTED_INTERVALS)}.")
     bounded_limit = max(60, min(int(limit), 1000))
+
+    if clean_symbol in FOREX_SYMBOLS:
+        async with httpx.AsyncClient(timeout=12.0, headers={"User-Agent": "Mozilla/5.0"}) as client:
+            return await _fetch_yahoo_forex(client, clean_symbol, interval, bounded_limit)
 
     async with httpx.AsyncClient(timeout=10.0, headers={"User-Agent": "CryptoTrendBot/1.0"}) as client:
         errors: list[str] = []
